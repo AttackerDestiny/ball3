@@ -17,6 +17,9 @@ local function change(control,title,description)
 end
 function Options.new(ctx,hud,nectar,performance,ui)
     local application=ctx.env and ctx.env.__VICHOP_APPLICATION
+    ctx.config.windy=ctx.config.windy or {enabled=false,minLevel=1,maxLevel=25,maxKills=5,hopDelay=4}
+    ctx.config.sprout=ctx.config.sprout or {enabled=false,rarities={},priorityDrops={},walkSpeed=90,onlyPriority=true}
+    ctx.config.mondo=ctx.config.mondo or {enabled=false,minutes=15,walkSpeed=90,tokens=true}
     if ctx.role~='app'and application and application.options then
         ctx.options=application.options;return application.options
     end
@@ -122,6 +125,9 @@ function Options.new(ctx,hud,nectar,performance,ui)
         local overview=tab('overview','Overview','layout-dashboard')
         local combat=ctx.role~='searcher'and tab('combat','Combat','swords')or nil
         local garden=ctx.role~='searcher'and tab('nectar','Nectar saving','sprout')or nil
+        local windy=ctx.role~='searcher'and tab('windy','Windy','cloud-lightning')or nil
+        local sprout=ctx.role~='searcher'and tab('sprout','Sprouts','sprout')or nil
+        local mondo=ctx.role~='searcher'and tab('mondo','Mondo','skull')or nil
         local system=tab('performance','Performance','sliders-horizontal')
         local function card(parent,key,title,desc)
             self.controls[key]=touch(parent:Paragraph({Title=title,Desc=desc}));return self.controls[key]
@@ -174,6 +180,25 @@ function Options.new(ctx,hud,nectar,performance,ui)
             toggle(combat,'dontHop',"Don't hop on Main",'Main waits for reports. Off lets Main search when no reported target is ready.',ctx.config.dontHop~=false,function(value)ctx.config.dontHop=value end)
             card(combat,'combatInfo','Walk with purpose','Walking prioritizes Impale, Rage and Flame Fuel, avoids nearby spike warnings, then faces your ordinary flames while digging.')
             card(combat,'equipment','Dark flames','Dark Scythe is required for dark-flame conversion. Other collectors still dig and collect tokens.')
+            windy:Section({Title='WINDY BEE',TextSize=12,TextTransparency=.4})
+            toggle(windy,'windyEnabled','Enable Windy','Main detects Windy, claims a hive, follows it and farms its loot.',ctx.config.windy.enabled,function(value)ctx.config.windy.enabled=value end)
+            dropdown(windy,'windyMin','Minimum level','Ignore lower-level targets.',(function()local a={}for i=1,25 do a[#a+1]=tostring(i)end return a end)(),tostring(ctx.config.windy.minLevel),function(value)ctx.config.windy.minLevel=tonumber(value)end)
+            dropdown(windy,'windyMax','Maximum level','Ignore higher-level targets.',(function()local a={}for i=1,25 do a[#a+1]=tostring(i)end return a end)(),tostring(ctx.config.windy.maxLevel),function(value)ctx.config.windy.maxLevel=tonumber(value)end)
+            dropdown(windy,'windyKills','Max kills per session','Stop after this many Windy kills.',{'1','3','5','10','25'},tostring(ctx.config.windy.maxKills),function(value)ctx.config.windy.maxKills=tonumber(value)end)
+            card(windy,'windyNote','Windy behavior','Uses the existing hive claim, bounded travel, walking field combat, token collection and reward tracking.')
+            sprout:Section({Title='SPROUTS',TextSize=12,TextTransparency=.4})
+            toggle(sprout,'sproutEnabled','Enable Sprout farming','Claim a hive, move to the sprout field, and farm the selected drops.',ctx.config.sprout.enabled,function(value)ctx.config.sprout.enabled=value end)
+            dropdown(sprout,'sproutRarity','Sprout rarity','Tap a rarity in the list to cycle its priority.',{'Common','Rare','Epic','Legendary','Supreme','Gummy'},ctx.config.sprout.rarity or 'Rare',function(value)ctx.config.sprout.rarity=value;ctx.config.sprout.rarities[value]=(ctx.config.sprout.rarities[value]or 0)%3+1 end)
+            dropdown(sprout,'sproutDrop','Priority drop','Choose which sprout token to chase first.',{'Ticket','Magic Bean','Glitter','Field Dice','Stinger','Bitterberry','Neonberry'},ctx.config.sprout.drop or 'Ticket',function(value)ctx.config.sprout.drop=value;ctx.config.sprout.priorityDrops[value]=(ctx.config.sprout.priorityDrops[value]or 0)%3+1 end)
+            dropdown(sprout,'sproutSpeed','WalkSpeed','Walking speed during sprout farming.',{'70','80','90','100','110'},tostring(ctx.config.sprout.walkSpeed),function(value)ctx.config.sprout.walkSpeed=tonumber(value)end)
+            toggle(sprout,'sproutOnly','Only selected drops','Ignore every other token until the sprout stops producing drops.',ctx.config.sprout.onlyPriority,function(value)ctx.config.sprout.onlyPriority=value end)
+            card(sprout,'sproutNote','Priority list','Each rarity/drop click cycles priority 1 → 2 → 3. Rarity filters can be disabled without clearing priorities.')
+            mondo:Section({Title='MONDO CHICK',TextSize=12,TextTransparency=.4})
+            toggle(mondo,'mondoEnabled','Enable Mondo','Claim a hive, walk Mountain Top and farm safe combat tokens.',ctx.config.mondo.enabled,function(value)ctx.config.mondo.enabled=value end)
+            dropdown(mondo,'mondoMinutes','Mondo window','Only search during the first minutes of each hour.',{'5','10','15','20','30'},tostring(ctx.config.mondo.minutes),function(value)ctx.config.mondo.minutes=tonumber(value)end)
+            dropdown(mondo,'mondoSpeed','WalkSpeed','Walking speed during Mondo farming.',{'70','80','90','100','110'},tostring(ctx.config.mondo.walkSpeed),function(value)ctx.config.mondo.walkSpeed=tonumber(value)end)
+            toggle(mondo,'mondoTokens','Priority combat tokens','Impale, Precision, Crit, Flame Fuel and Rage are prioritized; hazards are avoided.',ctx.config.mondo.tokens~=false,function(value)ctx.config.mondo.tokens=value end)
+            card(mondo,'mondoNote','Mondo behavior','Flame Fuel is faced and dug with the equipped collector. Dark flame conversion still requires Dark Scythe.')
             garden:Section({Title='YOUR NECTAR ROUTINE',TextSize=12,TextTransparency=.4})
             local config=ctx.config.nectarSaving
             toggle(garden,'nectar','Maintain nectar','Only the planter you choose is managed. Other planters stay untouched.',config.enabled,function(value)
@@ -234,7 +259,7 @@ function Options.new(ctx,hud,nectar,performance,ui)
         self.compactTabs.AutomaticCanvasSize=Enum.AutomaticSize.X;self.compactTabs.CanvasSize=UDim2.new()
         self.compactTabs.ScrollingDirection=Enum.ScrollingDirection.X;self.compactTabs.Parent=window.UIElements.Main
         local list=Instance.new('UIListLayout');list.FillDirection=Enum.FillDirection.Horizontal;list.Padding=UDim.new(0,6);list.Parent=self.compactTabs
-        for _,key in ipairs({'room','overview','combat','search','nectar','performance'})do
+        for _,key in ipairs({'room','overview','combat','search','nectar','windy','sprout','mondo','performance'})do
             local page=self.tabs[key]
             if page then
                 local button=Instance.new('TextButton')

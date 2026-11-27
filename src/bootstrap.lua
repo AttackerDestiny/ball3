@@ -28,6 +28,9 @@ function Bootstrap.run(settings,modules)
     saved.selectedRole=saved.selectedRole or(saved.role=='searcher'and 'searcher'or 'killer')
     saved.roomKey=saved.roomKey or ''
     saved.search=saved.search or {minLevel=1,maxLevel=20,onlyGifted=false,maxInServer=5,hopDelay=4}
+    saved.windy=saved.windy or {enabled=false,minLevel=1,maxLevel=25,maxKills=5,hopDelay=4}
+    saved.sprout=saved.sprout or {enabled=false,rarities={},priorityDrops={},walkSpeed=90,onlyPriority=true}
+    saved.mondo=saved.mondo or {enabled=false,minutes=15,walkSpeed=90}
     saved.nectarSaving=saved.nectarSaving or {enabled=false,nectar='Comforting',planter='Paper',field='Dandelion Field',harvest='either'}
     if saved.dontHop==nil then saved.dontHop=true end
     if saved.saveFinds==nil then saved.saveFinds=true end
