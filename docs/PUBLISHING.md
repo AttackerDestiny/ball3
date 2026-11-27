@@ -7,3 +7,5 @@ Mac testing verified 105 searcher arrivals in approximately ten minutes and four
 Private device tokens, role enrollment key state, backend administrator credentials, diagnostic captures, and executor account configuration are deliberately excluded. The loader URLs grant access to the owner installers, so this repository is private. The publishing operator must preserve the original ignored `.local/loaders/installation.json` to keep existing owner URLs and enrollment keys when republishing.
 
 The later killer native hang reproduced after a completed arrival while MCP was still enabled. The Mac isolation helper now supports both test accounts without losing an earlier selection. See validation.md for the observed lock, recovery, preserved statistics and limits of this mitigation. All 84 automated checks pass.
+
+The current backend is Singapore project `wzmtrhfcogpxiekknvjk`. Existing owner loader URLs remain compatible; re-execute each role loader once for direct Singapore connections. See [Asia migration](asia-migration.md) for verified scope and retained US compatibility forwarding.

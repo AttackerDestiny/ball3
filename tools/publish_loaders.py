@@ -29,7 +29,7 @@ def long_string(value):
 def render(role, settings):
     source = bundle(role)
     installer = (ROOT / "src/installer.lua").read_text()
-    build_id = hashlib.sha256((source + installer).encode()).hexdigest()[:20]
+    build_id = hashlib.sha256((source + installer + settings["url"]).encode()).hexdigest()[:20]
     fields = ", ".join(name + "=" + lua_string(settings[name])
                        for name in ("role", "url", "key", "setupKey"))
     return ("-- Vichop private automatic " + role + " loader.\n"

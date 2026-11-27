@@ -2,7 +2,7 @@
 
 Vichop runs a Bee Swarm Simulator searcher and killer from two automatic Lua loaders. Each loader enrolls that account, saves its configuration and role script, starts the role, and sets up continuation after teleports.
 
-The production target is Delta on Android. Live Android behavior has not yet been verified; the connected Mac Opiumware client is a test environment.
+The coordination backend is hosted in Singapore (`ap-southeast-1`) for the Vietnam and Hong Kong cloudphones. The production target is Delta on Android. Live Android behavior has not yet been verified; the connected Mac Opiumware client is a test environment.
 
 ## Start the scripts
 
@@ -72,8 +72,8 @@ npm run check
 Prepare private loaders locally, then publish when ready:
 
 ```sh
-python3 tools/publish_loaders.py --project-ref amussoxvzzcefefcddwg
-python3 tools/publish_loaders.py --project-ref amussoxvzzcefefcddwg --publish
+python3 tools/publish_loaders.py --project-ref wzmtrhfcogpxiekknvjk
+python3 tools/publish_loaders.py --project-ref wzmtrhfcogpxiekknvjk --publish
 ```
 
 Preparing creates `.local/loaders/` and reads project keys through the authenticated Supabase CLI; it does not upload scripts or change the backend. Publishing registers the hashed role enrollment keys, uploads both complete installers to their existing owner URLs, and verifies the uploaded bytes. Editing this checkout alone does not update hosted loaders or an already-running phone.

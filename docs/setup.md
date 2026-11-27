@@ -43,7 +43,7 @@ After editing source and passing validation, prepare both private loaders:
 npm run build
 npm test
 npm run check
-python3 tools/publish_loaders.py --project-ref amussoxvzzcefefcddwg
+python3 tools/publish_loaders.py --project-ref wzmtrhfcogpxiekknvjk
 ```
 
 This writes complete installer/bundles to `.local/loaders/killer.lua` and `.local/loaders/searcher.lua`, plus the paste-ready lines and `links.json`. It reads project keys through the signed-in Supabase CLI and makes no remote changes. Preserve `.local/loaders/installation.json`: it keeps the owner URLs and enrollment keys stable between builds.
@@ -51,7 +51,7 @@ This writes complete installer/bundles to `.local/loaders/killer.lua` and `.loca
 Publish with:
 
 ```sh
-python3 tools/publish_loaders.py --project-ref amussoxvzzcefefcddwg --publish
+python3 tools/publish_loaders.py --project-ref wzmtrhfcogpxiekknvjk --publish
 ```
 
 Publishing registers the hashed role keys, uploads both objects to the `vichop-loaders` bucket at their random owner paths, and verifies their contents. The service-role key is used only by the local publishing process and is excluded from both installers. Phones receive the update when their owner executes the loader again; existing teleport continuations use the previously installed version until then.
@@ -78,7 +78,7 @@ Both exclusions are active in the current Mac test. Repeated isolation commands 
 
 ## Administrative setup for a separate backend
 
-The existing project is `amussoxvzzcefefcddwg`. Backend administration is separate from running the phone loaders. For a new installation, create a Supabase project, sign in to the CLI, and apply the migrations once to the fresh database:
+The existing project is `wzmtrhfcogpxiekknvjk`. Backend administration is separate from running the phone loaders. For a new installation, create a Supabase project, sign in to the CLI, and apply the migrations once to the fresh database:
 
 ```sh
 npx supabase login --agent no --output-format text

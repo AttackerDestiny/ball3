@@ -71,3 +71,7 @@ VICHOP_POSTGRES_MODULE_ROOT=/tmp/vichop-sql-tests node --test tests/enrollment.p
 Optional native tests require the external dependencies documented in their source. `npm run check` verifies deterministic bundles and compiles all ten source/bundle files without executing them. Both generated private installers were also compiled before their first publication; upload verification compares the fetched bytes with the local installer.
 
 Supabase Free retains finite bandwidth, storage and shared compute. The backend's correctness tests simulate many clients; this session did not run a large real cloudphone fleet or establish a long-term free-tier usage measurement. Monitor hosted usage before continuous large-fleet operation.
+
+## Asia backend cutover
+
+The application backend was migrated to project `wzmtrhfcogpxiekknvjk` in Singapore. Original loader URLs and API compatibility forwarding were verified, with existing device authorization preserved. See [migration notes](asia-migration.md) for snapshot counts, cutover behavior and cloudphone update instructions. Historical observations above refer to the backend active at their recorded time.
