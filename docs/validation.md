@@ -40,9 +40,15 @@ Searcher controller regressions also fix failed-handoff deadlocks after killer c
 
 Roblox MCP client IDs change during teleports and can temporarily disappear. A connector timeout during an active hop is not by itself evidence that the role script stopped; subsequent clients and backend arrivals were used to verify continuation.
 
+## Subsequent killer hang
+
+At 09:37:00 UTC (01:37 Pacific), the killer completed a native teleport and connected to the destination. Game activity stopped roughly 3.5 seconds after arrival while the HUD showed `CLAIMING_HIVE`. At 09:37:26 it produced the same CorePackages line 40448 warning, reporting 22.646 seconds. A native thread sample captured the repeated `libOpiumwareNative.dylib` recursive-mutex wait, and a trivial Lua probe timed out. This is evidence of another native executor lock; the HUD state does not establish that hive claiming caused it. Its saved configuration already disabled queued continuation. Totals remained saved at 12 kills and 23 stingers.
+
+The user relaunched the killer. The Mac helper now accepts repeated `--isolate-mcp-user-id` options and preserves previously excluded accounts across invocations, including the old single-account guard. Both test accounts are excluded from MCP in Bee Swarm only; their local role dispatcher and backend reporting continue. Other accounts and other games retain the connector, and restoration copies the original backup byte for byte. The refreshed killer completed a further teleport at 09:44:56 with MCP absent from the destination. This is a scoped diagnostic mitigation, not proof that the underlying native defect has been cured.
+
 ## Automated checks
 
-`npm test` passes 80 checks, with two optional native PostgreSQL checks skipped in the default command:
+`npm test` passes 84 checks, with two optional native PostgreSQL checks skipped in the default command:
 
 - Thirteen SQL checks: coordination, durable outcomes, enrollment authorization, idempotent identity, account/role separation and revocation.
 - Twenty-three shared-runtime checks: transport, startup, role switching, cached continuation, failures, watchdog isolation, arrival settling, native HTTP quiescence and secret handling.
@@ -51,6 +57,7 @@ Roblox MCP client IDs change during teleports and can temporarily disappear. A c
 - Seven hive checks: ownership, physics cleanup, concurrent callers, replication wait and unconfirmed claims.
 - Three combat movement checks: torso collision resets, cleanup and respawn ownership.
 - Nine reward checks: ordering, unrelated changes, consumption, unknown inventory, retained gains and delayed chunks.
+- Four temporary-file helper checks: multiple MCP exclusions, accumulated selections, migration of the earlier single-account guard, exact restoration and account/place scoping.
 
 The optional native PostgreSQL coordination test previously passed with 24 simultaneous connections, 60 simulated searchers and 60 simulated killers. The new enrollment test passed with 24 simultaneous connections for both identical retries and competing-token races, preserving one device and its winning token. These are local transaction checks, not hosted latency or game performance.
 

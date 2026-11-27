@@ -66,15 +66,15 @@ python3 tools/install_opiumware.py
 
 The helper writes `~/Opiumware/autoexec/vichop.lua`, reads it back, and then writes the matching `~/Opiumware/workspace/vichop_autoexec_installed.lua` marker. The installer accepts that exact verified marker when it cannot access the autoexecute folder itself. It identifies Opiumware, disables queued continuation, and uses the autoexecute dispatcher with the saved role configuration. No manual source or configuration copying is required.
 
-Queue-free continuation alone reproduced the native hang. The longer successful Mac run also excluded the searcher's MCP background transport while leaving the killer connected. This diagnostic applies only to the selected local account:
+Queue-free continuation alone reproduced the native hang. The longer searcher run excluded its MCP background transport. The killer later reproduced the same native lock after arrival while still connected to MCP, so the current Mac diagnostic excludes both selected accounts:
 
 ```sh
-python3 tools/install_opiumware.py --isolate-mcp-user-id 10877659532
+python3 tools/install_opiumware.py --isolate-mcp-user-id 10877659532 --isolate-mcp-user-id 8168935192
 # Restore the backed-up connector autoexecute file when needed:
 python3 tools/install_opiumware.py --restore-mcp
 ```
 
-The account exclusion is active in the current Mac test; the searcher keeps running through its local dispatcher and reports to the backend. The exact native defect remains unproven. The Android Delta path uses its detected queue function and saved local files from a single pasted loader.
+Both exclusions are active in the current Mac test. Repeated isolation commands preserve previously selected accounts. Each role keeps running through the local dispatcher and reports to the backend; it will no longer appear in MCP after joining a new server. Other accounts and other games keep the original connector. The exact native defect remains unproven. The Android Delta path uses its detected queue function and saved local files from a single pasted loader.
 
 ## Administrative setup for a separate backend
 
