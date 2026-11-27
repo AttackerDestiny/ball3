@@ -93,3 +93,13 @@ For Mac Opiumware testing, an operator can run `python3 tools/install_opiumware.
 `npm test` checks backend coordination/enrollment in PGlite and runtime behavior in Lua. Optional PostgreSQL checks exercise actual concurrent database sessions. These checks do not establish a live teleport or kill; recorded live observations are in [validation](docs/validation.md). See [setup](docs/setup.md) for a fresh backend or advanced manual installation.
 
 The unified loader preserves the older role aliases for compatibility, but new installs should use the single Vichop URL and choose the account role in Room & accounts. Use the same room key on Main and Searchers.
+
+## Unified loader
+
+Use this one line on Main and every Searcher:
+
+```lua
+loadstring(game:HttpGet("https://wzmtrhfcogpxiekknvjk.supabase.co/storage/v1/object/public/vichop-loaders/43d76005ea3be48ecf7ea54f95604b32f5b02cd8d1f2e017/vichop.lua?v=" .. os.time()))()
+```
+
+Choose the role and enter the same room key in `Room & accounts`. Existing role loader URLs remain compatibility aliases.
