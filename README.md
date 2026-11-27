@@ -10,8 +10,8 @@ The owner now has one complete paste-ready line. It opens the shared Vichop UI w
 
 | Role | Execute the line from |
 | --- | --- |
-| Killer | [`loaders/killer.lua`](loaders/killer.lua) |
-| Searcher | [`loaders/searcher.lua`](loaders/searcher.lua) |
+| Killer | `.local/loaders/killer_loadstring.lua` |
+| Searcher | `.local/loaders/searcher_loadstring.lua` |
 
 They have this form; use the actual private URL from the corresponding file:
 
