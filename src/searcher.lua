@@ -205,7 +205,9 @@ local function hop()
 end
 
 local function step()
-    if ctx.config.pauseHopping then ctx:setStatus("PAUSED", "Fleet paused"); return end
+    if ctx.config.pauseHopping or (ctx.config.useMainSettings~=false and ctx.roomSettings and ctx.roomSettings.paused==true) then
+        ctx:setStatus("PAUSED", "Fleet paused by Main"); return
+    end
     if ctx.tasks["connection:recover"] then return end
     if state.preparing and not ctx.tasks.allocate then state.preparing = false end
     if state.refilling and not ctx.tasks.discovery then state.refilling = false end

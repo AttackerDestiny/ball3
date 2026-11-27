@@ -136,8 +136,8 @@ function Options.new(ctx,hud,nectar,performance,ui)
             self.controls[key]=touch(parent:Toggle({Title=title,Desc=desc,Value=value==true,Callback=callback(fn)}))
             return self.controls[key]
         end
-        local function dropdown(parent,key,title,desc,values,value,fn)
-            self.controls[key]=touch(parent:Dropdown({Title=title,Desc=desc,Values=values,Value=value,AllowNone=false,SearchBarEnabled=#values>5,MenuWidth=250,Callback=callback(fn)}))
+        local function dropdown(parent,key,title,desc,values,value,fn,multi)
+            self.controls[key]=touch(parent:Dropdown({Title=title,Desc=desc,Values=values,Value=value,Multi=multi==true,AllowNone=false,SearchBarEnabled=#values>5,MenuWidth=250,Callback=callback(fn)}))
             return self.controls[key]
         end
         if room then
@@ -170,6 +170,7 @@ function Options.new(ctx,hud,nectar,performance,ui)
         if hero and hero.UIElements.Title then hero.UIElements.Title.TextSize=24 end
         toggle(overview,'running','Run fleet','Turn off to pause automation. Closing this window keeps it running.',not ctx.config.pauseHopping,function(value)
             ctx.config.pauseHopping=not value
+            ctx.roomSettingsDirty=true
             if application and application.runtime then application.runtime.config.pauseHopping=not value end
         end)
         if ctx.role~='searcher'then
@@ -188,8 +189,8 @@ function Options.new(ctx,hud,nectar,performance,ui)
             card(windy,'windyNote','Windy behavior','Uses the existing hive claim, bounded travel, walking field combat, token collection and reward tracking.')
             sprout:Section({Title='SPROUTS',TextSize=12,TextTransparency=.4})
             toggle(sprout,'sproutEnabled','Enable Sprout farming','Claim a hive, move to the sprout field, and farm the selected drops.',ctx.config.sprout.enabled,function(value)ctx.config.sprout.enabled=value end)
-            dropdown(sprout,'sproutRarity','Sprout rarity','Tap a rarity in the list to cycle its priority.',{'Common','Rare','Epic','Legendary','Supreme','Gummy'},ctx.config.sprout.rarity or 'Rare',function(value)ctx.config.sprout.rarity=value;ctx.config.sprout.rarities[value]=(ctx.config.sprout.rarities[value]or 0)%3+1 end)
-            dropdown(sprout,'sproutDrop','Priority drop','Choose which sprout token to chase first.',{'Ticket','Magic Bean','Glitter','Field Dice','Stinger','Bitterberry','Neonberry'},ctx.config.sprout.drop or 'Ticket',function(value)ctx.config.sprout.drop=value;ctx.config.sprout.priorityDrops[value]=(ctx.config.sprout.priorityDrops[value]or 0)%3+1 end)
+            dropdown(sprout,'sproutRarity','Sprout rarities','Select multiple rarities to search for.',{'Common','Rare','Epic','Legendary','Supreme','Gummy'},ctx.config.sprout.selectedRarities or {'Rare'},function(value)ctx.config.sprout.selectedRarities=type(value)=='table'and value or {value};ctx.config.sprout.rarities={};for _,v in ipairs(ctx.config.sprout.selectedRarities)do ctx.config.sprout.rarities[v]=1 end end,true)
+            dropdown(sprout,'sproutDrop','Priority drops','Select multiple drops; order is preserved as priority.',{'Ticket','Magic Bean','Glitter','Field Dice','Stinger','Bitterberry','Neonberry'},ctx.config.sprout.selectedDrops or {'Ticket'},function(value)ctx.config.sprout.selectedDrops=type(value)=='table'and value or {value};ctx.config.sprout.priorityDrops={};for i,v in ipairs(ctx.config.sprout.selectedDrops)do ctx.config.sprout.priorityDrops[v]=i end end,true)
             dropdown(sprout,'sproutSpeed','WalkSpeed','Walking speed during sprout farming.',{'70','80','90','100','110'},tostring(ctx.config.sprout.walkSpeed),function(value)ctx.config.sprout.walkSpeed=tonumber(value)end)
             toggle(sprout,'sproutOnly','Only selected drops','Ignore every other token until the sprout stops producing drops.',ctx.config.sprout.onlyPriority,function(value)ctx.config.sprout.onlyPriority=value end)
             card(sprout,'sproutNote','Priority list','Each rarity/drop click cycles priority 1 → 2 → 3. Rarity filters can be disabled without clearing priorities.')
@@ -215,9 +216,9 @@ function Options.new(ctx,hud,nectar,performance,ui)
                 self.adjusting=false
                 if ctx.nectar then ctx.nectar.nextCheck=0 end
             end)
-            dropdown(garden,'planter','Planter','Choose one from your inventory.',nectar.planters,config.planter,function(value)
-                config.planter=ui.pick(value,nectar.planters,config.planter)
-            end)
+            dropdown(garden,'planter','Planters','Select multiple planter types to maintain.',nectar.planters,config.planters or {config.planter},function(value)
+                config.planters=type(value)=='table'and value or {value};config.planter=config.planters[1] or config.planter
+            end,true)
             dropdown(garden,'field','Field','Only fields that give your selected nectar are shown.',nectar.fields[config.nectar],config.field,function(value)
                 config.field=ui.pick(value,nectar.fields[config.nectar],config.field)
             end)

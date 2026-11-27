@@ -29,9 +29,9 @@ function Bootstrap.run(settings,modules)
     saved.roomKey=saved.roomKey or ''
     saved.search=saved.search or {minLevel=1,maxLevel=20,onlyGifted=false,maxInServer=5,hopDelay=4}
     saved.windy=saved.windy or {enabled=false,minLevel=1,maxLevel=25,maxKills=5,hopDelay=4}
-    saved.sprout=saved.sprout or {enabled=false,rarities={},priorityDrops={},walkSpeed=90,onlyPriority=true}
+    saved.sprout=saved.sprout or {enabled=false,rarities={},priorityDrops={},selectedRarities={'Rare'},selectedDrops={'Ticket'},walkSpeed=90,onlyPriority=true}
     saved.mondo=saved.mondo or {enabled=false,minutes=15,walkSpeed=90}
-    saved.nectarSaving=saved.nectarSaving or {enabled=false,nectar='Comforting',planter='Paper',field='Dandelion Field',harvest='either'}
+    saved.nectarSaving=saved.nectarSaving or {enabled=false,nectar='Comforting',planter='Paper',planters={'Paper'},field='Dandelion Field',harvest='either'}
     if saved.dontHop==nil then saved.dontHop=true end
     if saved.saveFinds==nil then saved.saveFinds=true end
     if saved.useMainSettings==nil then saved.useMainSettings=true end
@@ -115,7 +115,9 @@ function Bootstrap.run(settings,modules)
             local runtime=app.runtime
             if runtime and runtime:alive()and not runtime.teleporting and not runtime.teleportPreparing then
                 local args={jobId=game.JobId,state=runtime.state}
-                if runtime.role=='killer'and ctx.roomSettingsDirty then args.settings=runtime.config.search end
+                if runtime.role=='killer'and ctx.roomSettingsDirty then
+                    args.settings={minLevel=runtime.config.search.minLevel,maxLevel=runtime.config.search.maxLevel,onlyGifted=runtime.config.search.onlyGifted,maxInServer=runtime.config.search.maxInServer,hopDelay=runtime.config.search.hopDelay,paused=runtime.config.pauseHopping,windy=runtime.config.windy,sprout=runtime.config.sprout,mondo=runtime.config.mondo}
+                end
                 local result=runtime:roomRPC(args)
                 if result and result.ok then
                     ctx.roomState=result;runtime.roomSettings=result.settings
