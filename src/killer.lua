@@ -14,13 +14,14 @@ local fields, travel = modules["shared/fields"], modules["shared/travel"]
 local walking = modules["shared/walking"].new(ctx, fields, travel)
 local nectar = modules["shared/nectar"].new(ctx, fields, travel, modules["shared/hive"])
 ctx.walking = walking
+local solo=modules["shared/solo"] and modules["shared/solo"].new(ctx,watcher,modules["shared/search_settings"])
 local resume = ctx:resume()
 local stats = ctx:readJson("vichop_stats.json") or ctx:readJson("vichop_stats.json.tmp") or {}
-for _, key in ipairs({"totalKills", "totalStingers", "sessionKills", "sessionStingers"}) do
+for _, key in ipairs({"totalKills", "totalStingers", "sessionKills", "sessionStingers", "giftedKills", "sessionGiftedKills"}) do
     stats[key] = math.max(0, tonumber(stats[key]) or 0)
 end
 if os.time() - (tonumber(stats.updatedAt) or 0) > 1200 and not resume.claim and not resume.pendingOutcome then
-    stats.sessionKills, stats.sessionStingers = 0, 0
+    stats.sessionKills, stats.sessionStingers, stats.sessionGiftedKills = 0, 0, 0
     stats.startedAt = os.time()
 end
 stats.startedAt = tonumber(stats.startedAt) or os.time()
@@ -29,7 +30,9 @@ stats.sessionId = stats.sessionId or ctx:id()
 stats.countedEvents = type(stats.countedEvents) == "table" and stats.countedEvents or {}
 ctx.stats, ctx.currentClaim, ctx.pendingOutcome = stats, resume.claim, resume.pendingOutcome
 local hud = modules["shared/hud"].new(ctx, stats)
-modules["shared/options"].new(ctx, hud, modules["shared/nectar"], performance)
+modules["shared/options"].new(ctx, hud, modules["shared/nectar"], performance, {
+    factory=modules["vendor/windui"],layout=modules["shared/interface"].layout,pick=modules["shared/interface"].pick,
+})
 local function saveStats()
     stats.updatedAt = os.time()
     return ctx:writeJson("vichop_stats.json", stats)
@@ -180,6 +183,7 @@ local function recordOutcome(outcome)
     for _, id in ipairs(stats.countedEvents) do if id == outcome.eventId then counted = true; break end end
     if outcome.status == "killed" and not counted then
         stats.totalKills, stats.sessionKills = stats.totalKills + 1, stats.sessionKills + 1
+        if outcome.gifted then stats.giftedKills=(stats.giftedKills or 0)+1;stats.sessionGiftedKills=(stats.sessionGiftedKills or 0)+1 end
         local gained = math.max(0, tonumber(outcome.stingers) or 0)
         stats.totalStingers, stats.sessionStingers = stats.totalStingers + gained, stats.sessionStingers + gained
         stats.lastKillEventId = outcome.eventId
@@ -274,7 +278,7 @@ local function hunt(claim)
     until not ctx:alive() or os.clock() >= deadline or ctx.claimLost
     if ctx.recovering or not ctx:alive() then return false end
     local outcome = {requestId = ctx:id(), eventId = claim.eventId, token = claim.token,
-        status = "failed", stingers = 0, rewardKnown = false, reason = "target_missing"}
+        status = "failed", stingers = 0, rewardKnown = false, reason = "target_missing",gifted=claim.gifted}
     if not model then return finishOutcome(outcome) end
     local confirmed = false
     local reward = modules["shared/rewards"].new(stingers())
@@ -433,6 +437,7 @@ local function controllerStep()
                 checkpoint()
             else
                 if not result or not result.ok then ctx:setStatus("RECOVERING", "Queue unavailable") end
+                if result and result.ok and solo then solo:step()end
                 ctx:wait(math.clamp(tonumber(ctx.config.pollSeconds) or 1, 0.5, 5) + math.random() * 0.15)
             end
         end

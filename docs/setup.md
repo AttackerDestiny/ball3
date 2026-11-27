@@ -147,3 +147,7 @@ Start a searcher and killer and observe an exact-server hop, target publication,
 ## Killer feature settings
 
 After loading, select SETTINGS at the top right. Combat switches between Fly above and Walk in field. Nectar saving lets you choose a nectar, planter, compatible field and either a two-hour timer, 100% growth or whichever comes first. Enable nectar saving after choosing; it starts OFF to preserve existing planter work. Dark flame conversion requires Dark Scythe. AFK low quality starts ON for both roles. Settings persist per account; Fleet PAUSED/RUNNING controls the killer while keeping the panel available. See [features](features.md) for details.
+
+## Unified loader and room key
+
+Use one paste-ready line from `.local/loaders/vichop_loadstring.lua` on every account. The UI opens on `Room & accounts`: choose `Main account` or `Searcher`, enter the same 3–64 character room key on all accounts, then apply the role. Main publishes search filters and receives the target; Searchers report finds and can stay in the server until Main arrives. The room key is a fleet identifier, not a password, but keep it private enough that unrelated accounts do not join the room. Existing role URLs remain aliases; the unified loader is the maintained path.

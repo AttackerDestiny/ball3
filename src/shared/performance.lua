@@ -1,6 +1,8 @@
 -- Visual-only AFK preset: retain gameplay objects and do bounded initialization.
 local Performance = {}
 function Performance.new(ctx)
+    local app=ctx.env and ctx.env.__VICHOP_APPLICATION
+    if ctx.role~='app' and app and app.performance then ctx.performance=app.performance;return app.performance end
     local self = {enabled = false, originals = setmetatable({}, {__mode = "k"}), count = 0}
     local function set(object, property, value)
         local ok, previous = pcall(function() return object[property] end)

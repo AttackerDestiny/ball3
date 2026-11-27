@@ -23,3 +23,5 @@ __pycache__/
 
 **/vichop_nectar_*.json
 **/vichop_nectar_*.json.tmp
+**/vichop_app_*.json*
+**/vichop_room_devices_*.json*

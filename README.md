@@ -6,7 +6,7 @@ The coordination backend is hosted in Singapore (`ap-southeast-1`) for the Vietn
 
 ## Start the scripts
 
-The owner's two complete, paste-ready lines are saved locally:
+The owner now has one complete paste-ready line. It opens the shared Vichop UI where you select Main or Searcher and enter one room key for the fleet:
 
 | Role | Execute the line from |
 | --- | --- |
@@ -91,3 +91,5 @@ Preparing creates `.local/loaders/` and reads project keys through the authentic
 For Mac Opiumware testing, an operator can run `python3 tools/install_opiumware.py` once to install and verify the local autoexecute dispatcher, then use the same two owner loaders. See [Mac test setup](docs/setup.md#mac-opiumware-test-setup). The Android Delta flow remains a single loader execution.
 
 `npm test` checks backend coordination/enrollment in PGlite and runtime behavior in Lua. Optional PostgreSQL checks exercise actual concurrent database sessions. These checks do not establish a live teleport or kill; recorded live observations are in [validation](docs/validation.md). See [setup](docs/setup.md) for a fresh backend or advanced manual installation.
+
+The unified loader preserves the older role aliases for compatibility, but new installs should use the single Vichop URL and choose the account role in Room & accounts. Use the same room key on Main and Searchers.

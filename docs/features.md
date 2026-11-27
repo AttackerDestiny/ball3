@@ -21,3 +21,7 @@ Both connected Mac clients loaded the AFK preset with hopping paused. The killer
 No live Vicious Bee was present during these feature tests. The test account used Tide Popper, so a real high-level walking kill and actual dark-flame conversion were not observed. The two-hour harvest/replant cycle was checked with deterministic fixtures rather than waiting two hours or harvesting the user's immature planters. The searcher had no Paper planter inventory for an independent placement test. Delta Android execution remains unverified. These limits are separate from the earlier live kills recorded in validation.md.
 
 The test clients are left paused, with nectar saving OFF. The removed Mac Vichop autoexecute file is left untouched. Use the same owner loader for updates, then configure the feature in SETTINGS and select RUNNING when ready.
+
+## Unified room coordination
+
+The application owns one WindUI window and starts no role controller until you apply a room profile. `Main account` and `Searcher` roles share one room key. Main controls minimum/maximum Vicious level, gifted-only filtering, maximum server population and hop delay. Searchers can use Main settings or local overrides, save a find and hold the server for Main, or continue hopping. Backend room membership is normalized and identity-scoped; a device enrolled in one room cannot silently move to another. Room peer presence and target arrival are heartbeat-based. The app is lazy-loaded after the initial loader, and the old compact status dock remains for when the full interface is closed.

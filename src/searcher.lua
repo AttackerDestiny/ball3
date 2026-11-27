@@ -1,9 +1,15 @@
 local Core = modules["shared/core"]
 local ctx = Core.new("searcher")
 if not ctx then return end
+local filters=modules["shared/search_settings"]or {get=function()return {minLevel=1,maxLevel=20,onlyGifted=false,maxInServer=6,hopDelay=4}end,accept=function()return true end,gifted=function()return false end}
 local performance = modules["shared/performance"] and modules["shared/performance"].new(ctx)
 local watcher = modules["shared/monsters"].new(ctx)
 local hud = modules["shared/hud"] and modules["shared/hud"].new(ctx) or nil
+if hud and modules["shared/options"] then
+    modules["shared/options"].new(ctx,hud,nil,performance,{
+        factory=modules["vendor/windui"],layout=modules["shared/interface"].layout,pick=modules["shared/interface"].pick,
+    })
+end
 if hud then ctx.onStatus = function(state, detail) hud:update(state, detail, {activeSearchers = ctx.activeSearchers}) end end
 
 local resume = ctx:resume()
@@ -86,7 +92,7 @@ local function prepare()
         local result, err = ctx:rpc("allocate", {
             requestId = ctx:id(), jobId = game.JobId, previousJobId = state.previousJobId,
             reservationToken = state.currentToken, skipCurrent = state.skipCurrent,
-            failedJobId = state.failedJobId,
+            failedJobId = state.failedJobId, maxInServer=filters.get(ctx).maxInServer,
         })
         if not token.alive() then state.preparing = false; return end
         state.preparing = false
@@ -148,6 +154,18 @@ local function hop()
         state.nextHop = nil
         return
     end
+    if state.holding and state.eventId and not state.departed then
+        if os.clock()<(state.holdUntil or 0)then
+            if os.clock()<(state.holdPollAt or 0)then return end
+            state.holdPollAt=os.clock()+2
+            local result=ctx:roomRPC({eventId=state.eventId,jobId=game.JobId,state="WAITING_MAIN"})
+            if not result or not result.ok or not result.arrived then
+                ctx:setStatus("WAITING_MAIN","Find saved · waiting for Main to arrive")
+                return
+            end
+        end
+        state.holding=false
+    end
     ctx:setStatus("HOPPING", state.eventId and "Target queued · joining next server" or "Joining next server")
     -- Only a published target needs a slot-release handoff. Empty-server hops
     -- release their previous reservation atomically when the next arrival is acknowledged.
@@ -187,20 +205,28 @@ local function hop()
 end
 
 local function step()
+    if ctx.config.pauseHopping then ctx:setStatus("PAUSED", "Fleet paused"); return end
     if ctx.tasks["connection:recover"] then return end
     if state.preparing and not ctx.tasks.allocate then state.preparing = false end
     if state.refilling and not ctx.tasks.discovery then state.refilling = false end
     prepare()
+    local search=filters.get(ctx)
+    ctx.config.minimumHopSeconds=search.hopDelay
     local ready = ctx:readyForTeleport()
     if not state.readyAt and watcher:ready() then state.readyAt = os.clock() end
     local model, humanoid, level = watcher:get()
+    if model and not filters.accept(model,level,search)then model,humanoid=nil,nil end
     if model and humanoid and state.currentToken and not state.eventId and os.clock() >= state.publishAt then
         ctx:setStatus("SPAWNED", "Live Vicious Bee found")
         local result, err = ctx:rpc("publish", {
             requestId = state.publishId, jobId = game.JobId, reservationToken = state.currentToken, level = level,
+            gifted=filters.gifted(model),hold=ctx.config.saveFinds==false and #ctx.services.Players:GetPlayers()<6,
         })
         if not ctx:alive() then return end
-        if result and result.ok then state.eventId = result.eventId
+        if result and result.ok then
+            state.eventId = result.eventId
+            state.holding=ctx.config.saveFinds==false and #ctx.services.Players:GetPlayers()<6
+            state.holdUntil=os.clock()+60
         else
             local reason = result and result.error or err
             if reason == "reservation_lost" or reason == "reservation_expired" or reason == "target_owned" then

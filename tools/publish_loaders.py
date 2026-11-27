@@ -57,6 +57,18 @@ def storage_request(url, admin_key, method, body=None, content_type="application
         raise SystemExit("Loader storage request failed: HTTP " + str(error.code))
 
 
+def render_unified(settings):
+    code = bundle("unified")
+    build_id = hashlib.sha256((code + settings["url"]).encode()).hexdigest()[:20]
+    private = ("local settings = {url=" + lua_string(settings["url"]) + ",key=" + lua_string(settings["key"])
+               + ",buildId=" + lua_string(build_id) + ",setupKeys={killer=" + lua_string(settings["setupKeys"]["killer"])
+               + ",searcher=" + lua_string(settings["setupKeys"]["searcher"]) + "}}\n")
+    source = private + code
+    return ("-- Vichop: one loader, select your room and role in the interface.\nlocal source = "
+            + long_string(source) + "\ngetgenv().__VICHOP_UNIFIED_SOURCE=source\n"
+            "return assert(loadstring(source,'Vichop'))()\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-ref", required=True)
@@ -74,51 +86,46 @@ def main():
         state = {"projectRef": args.project_ref, "roles": {role: {
             "setupKey": secrets.token_urlsafe(48), "path": secrets.token_hex(24) + "/" + role + ".lua"
         } for role in ("searcher", "killer")}}
-        # Save before any remote mutation: republishing keeps the same owner URLs.
-        state_path.write_text(json.dumps(state, indent=2) + "\n")
-        state_path.chmod(0o600)
+    if not state.get("unifiedPath"):
+        state["unifiedPath"] = secrets.token_hex(24) + "/vichop.lua"
+    state_path.write_text(json.dumps(state, indent=2) + "\n")
+    state_path.chmod(0o600)
     keys = cli("projects", "api-keys", "--remote=" + args.project_ref)
     if isinstance(keys, dict):
         keys = keys.get("api_keys", keys.get("keys", []))
-    public_key = next((key.get("api_key") or key.get("key") for key in keys
-                       if key.get("type") == "publishable"), None)
-    admin_key = next((key.get("api_key") or key.get("key") for key in keys
-                      if key.get("name") == "service_role"), None)
+    public_key = next((key.get("api_key") or key.get("key") for key in keys if key.get("type") == "publishable"), None)
+    admin_key = next((key.get("api_key") or key.get("key") for key in keys if key.get("name") == "service_role"), None)
     if not public_key or (args.publish and not admin_key):
         raise SystemExit("Required project keys unavailable")
     base = "https://" + args.project_ref + ".supabase.co"
-    links = {}
-    statements = []
-    for role, private in state["roles"].items():
-        settings = {"role": role, "url": base, "key": public_key, "setupKey": private["setupKey"]}
-        output = directory / (role + ".lua")
-        output.write_text(render(role, settings))
-        output.chmod(0o600)
-        digest = hashlib.sha256(private["setupKey"].encode()).hexdigest()
-        statements.append("insert into vichop.installations(role,key_hash) values ("
-                          + quote(role) + "," + quote(digest) + ") on conflict(role) do update "
-                          "set key_hash=excluded.key_hash;")
-        links[role] = base + "/storage/v1/object/public/vichop-loaders/" + private["path"]
-        (directory / (role + "_loadstring.lua")).write_text(
-            "loadstring(game:HttpGet(" + lua_string(links[role] + "?v=") + " .. os.time()))()\n")
-        (directory / (role + "_loadstring.lua")).chmod(0o600)
+    source = render_unified({"url":base,"key":public_key,"setupKeys":{role:v["setupKey"] for role,v in state["roles"].items()}})
+    output = directory / "vichop.lua"
+    output.write_text(source)
+    output.chmod(0o600)
+    url = base + "/storage/v1/object/public/vichop-loaders/" + state["unifiedPath"]
+    loader = "loadstring(game:HttpGet(" + lua_string(url + "?v=") + " .. os.time()))()\n"
+    (directory / "vichop_loadstring.lua").write_text(loader)
+    (directory / "vichop_loadstring.lua").chmod(0o600)
     if args.publish:
+        statements=[]
+        for role,private in state["roles"].items():
+            digest=hashlib.sha256(private["setupKey"].encode()).hexdigest()
+            statements.append("insert into vichop.installations(role,key_hash) values (" + quote(role) + "," + quote(digest) + ") on conflict(role) do update set key_hash=excluded.key_hash;")
         with tempfile.TemporaryDirectory(prefix="vichop-setup-") as temporary:
             sql = Path(temporary) / "installations.sql"
             sql.write_text("\n".join(statements))
             cli("db", "query", "--remote=" + args.project_ref, "--file", str(sql), "--yes")
-        storage_request(base + "/storage/v1/bucket", admin_key, "POST",
-                        json.dumps({"id": "vichop-loaders", "name": "vichop-loaders", "public": True}).encode())
-        for role, private in state["roles"].items():
-            storage_request(base + "/storage/v1/object/vichop-loaders/" + private["path"],
-                            admin_key, "POST", (directory / (role + ".lua")).read_bytes(), "text/plain")
-            with urlopen(links[role] + "?v=" + str(time.time_ns()), timeout=30) as response:
-                if response.read() != (directory / (role + ".lua")).read_bytes():
-                    raise SystemExit("Published loader verification failed: " + role)
-            print("Published and verified " + role + " loader")
-    (directory / "links.json").write_text(json.dumps(links, indent=2) + "\n")
+        storage_request(base + "/storage/v1/bucket", admin_key, "POST",json.dumps({"id":"vichop-loaders","name":"vichop-loaders","public":True}).encode())
+        # Previously supplied role URLs now deliver this same application.
+        paths=[state["unifiedPath"]]+[v["path"] for v in state["roles"].values()]
+        for path in paths:
+            storage_request(base+"/storage/v1/object/vichop-loaders/"+path,admin_key,"POST",source.encode(),"text/plain")
+            with urlopen(base+"/storage/v1/object/public/vichop-loaders/"+path+"?v="+str(time.time_ns()),timeout=30) as response:
+                if response.read()!=source.encode():raise SystemExit("Published application verification failed")
+        print("Published and verified the unified loader and existing URL aliases")
+    (directory / "links.json").write_text(json.dumps({"vichop":url},indent=2)+"\n")
     (directory / "links.json").chmod(0o600)
-    print("Private paste-ready loaders: " + str(directory))
+    print("One paste-ready loader: " + str(directory / "vichop_loadstring.lua"))
 
 
 if __name__ == "__main__":

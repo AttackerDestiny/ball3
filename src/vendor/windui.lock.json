@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/Footagesus/WindUI",
+  "commit": "d2c9bac5f96f997418d680d19cb759892542e492",
+  "version": "1.6.66",
+  "upstream_sha256": "e29ebad6907d6293731d1de042d6aec4a9428fcddbed8a8f19ef5f4ce05c6d05",
+  "patched_sha256": "9c054c3024c57e538a18bd6dc4c25e238d2d924e760b57e8673e5940f73a1289",
+  "patches": [
+    "Use embedded icon packs without HTTP",
+    "Keep Lucide; omit five unused icon packs",
+    "Drain all signal connections on cleanup",
+    "Track the two global input listeners with Creator",
+    "44px dropdown rows"
+  ]
+}

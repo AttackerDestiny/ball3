@@ -28,7 +28,7 @@ function Core.new(role)
     while not services.Players.LocalPlayer and os.clock() < deadline do task.wait(0.1) end
     local player = services.Players.LocalPlayer
     if not player then return nil, "player_unavailable" end
-    local configPath = "vichop_config_" .. tostring(player.UserId) .. ".json"
+    local configPath = (role == "app" and "vichop_app_" or "vichop_config_") .. tostring(player.UserId) .. ".json"
     local config = readJson(services.HttpService, configPath) or readJson(services.HttpService, configPath .. ".tmp") or {}
     for key, value in pairs(type(env.VICHOP_CONFIG) == "table" and env.VICHOP_CONFIG or {}) do config[key] = value end
     config.url = type(config.url) == "string" and config.url:gsub("/+$", "") or ""
@@ -37,7 +37,7 @@ function Core.new(role)
         warn("[Vichop] Set VICHOP_CONFIG url, key and private device token before starting")
         return nil, "configuration_required"
     end
-    if config.role and config.role ~= role then return nil, "different_role" end
+    if role ~= "app" and config.role and config.role ~= role then return nil, "different_role" end
     if config.key:match("^sb_secret_") then
         warn("[Vichop] Use the project publishable key, never an administrator secret key")
         return nil, "privileged_key_rejected"
@@ -58,7 +58,7 @@ function Core.new(role)
         if type(shutdown) == "function" then pcall(shutdown, previous, "replaced") end
         previous.active = false
     end
-    local other = env["__VICHOP_" .. (role == "searcher" and "KILLER" or "SEARCHER") .. "_RUNTIME"]
+    local other = role ~= "app" and env["__VICHOP_" .. (role == "searcher" and "KILLER" or "SEARCHER") .. "_RUNTIME"]
     if type(other) == "table" and other.active then
         local shutdown = other.stop or other.shutdown
         if type(shutdown) == "function" then pcall(shutdown, other, "role_changed") end
@@ -74,6 +74,10 @@ function Core.new(role)
         resumePath = "vichop_" .. role .. "_resume_" .. tostring(player.UserId) .. ".json",
     }
     env[runtimeKey] = ctx
+    local app = env.__VICHOP_APPLICATION
+    if role ~= "app" and app and app.ctx then
+        app.runtime = ctx; app.ctx.config = ctx.config
+    end
     env["__VICHOP_" .. string.upper(role) .. "_V2"] = ctx
 
     function ctx:alive()
@@ -156,7 +160,11 @@ function Core.new(role)
     end
     ctx.shutdown = function(reason) ctx:stop(reason) end
     function ctx:readJson(path) return readJson(services.HttpService, path) end
-    function ctx:saveConfig() return self:writeJson(configPath, self.config) end
+    function ctx:saveConfig()
+        local ok=self:writeJson(configPath,self.config)
+        if ok and self.onConfigSaved then pcall(self.onConfigSaved)end
+        return ok
+    end
     function ctx:writeJson(path, value)
         if type(writefile) ~= "function" then return false end
         local encodedOk, encoded = pcall(services.HttpService.JSONEncode, services.HttpService, value)
@@ -255,6 +263,15 @@ function Core.new(role)
         end
         return nil, lastError
     end
+    function ctx:roomRPC(arguments)
+        local encoded = services.HttpService:JSONEncode({p_token=config.token,p_args=arguments or {}})
+        local response,status=self:request({Url=config.url.."/rest/v1/rpc/vichop_room",Method="POST",Headers={["Content-Type"]="application/json",apikey=config.key},Body=encoded})
+        if status>=200 and status<300 then
+            local ok,value=pcall(services.HttpService.JSONDecode,services.HttpService,response.Body or response.body or "")
+            if ok and type(value)=="table"then return value end
+        end
+        return nil
+    end
     function ctx:watchDisconnect(callback)
         local gui = services.GuiService
         self:connect("connection:error", gui.ErrorMessageChanged, function()
@@ -334,7 +351,7 @@ function Core.new(role)
             or (fluxus and fluxus.queue_on_teleport)
         if config.queueOnTeleport == true and type(queue) == "function" and not self.queueInstalled then
             -- Opt in only when autoexecute does not already load the role.
-            local sourceFile = "vichop_" .. role .. "_v2.lua"
+            local sourceFile = config.entryFile or ("vichop_" .. role .. "_v2.lua")
             self.queueInstalled = pcall(queue, "local p=" .. string.format("%q", sourceFile)
                 .. "; local ok,s=pcall(readfile,p); if not ok then ok,s=pcall(readfile,p..'.tmp') end;"
                 .. " assert(ok and type(s)=='string','[Vichop] Saved role source unavailable');"

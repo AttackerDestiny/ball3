@@ -1,58 +1,305 @@
-local Options = {}
-function Options.new(ctx,hud,nectar,performance)
-    local function new(class,props,parent)
-        local o=Instance.new(class);for k,v in pairs(props)do o[k]=v end;o.Parent=parent;return o
+-- Vichop's WindUI application. Construct only when opened; cached code needs no HTTP.
+local Options={}
+local MODE={['Fly above']='fly',['Walk in field']='walk'}
+local HARVEST={['2 hours or full growth']='either',['Every 2 hours']='time',['Full growth only']='full'}
+local function labelFor(map,value,fallback)
+    for label,key in pairs(map)do if key==value then return label end end
+    return fallback
+end
+local function element(control)
+    return control and (control.ParagraphFrame or control.DropdownFrame or control.ToggleFrame or control.ButtonFrame)
+end
+local function change(control,title,description)
+    local frame=element(control)
+    if not frame then return end
+    if title and control._title~=title then frame:SetTitle(title);control._title=title end
+    if description and control._description~=description then frame:SetDesc(description);control._description=description end
+end
+function Options.new(ctx,hud,nectar,performance,ui)
+    local application=ctx.env and ctx.env.__VICHOP_APPLICATION
+    if ctx.role~='app'and application and application.options then
+        ctx.options=application.options;return application.options
     end
-    local function button(text,y,parent)
-        return new('TextButton',{Text=text,Position=UDim2.fromOffset(12,y),Size=UDim2.new(1,-24,0,29),BackgroundColor3=Color3.fromRGB(27,40,52),TextColor3=Color3.fromRGB(235,244,248),Font=Enum.Font.Gotham,TextSize=11,BorderSizePixel=0},parent)
+    local self={controls={},tabs={},library=nil,window=nil,loading=false,alive=true,initializing=false,adjusting=false}
+    local function save()
+        local good=ctx:saveConfig()
+        self.saved=good and 'Saved on this account' or 'Session only · file save unavailable'
     end
-    local panel=new('Frame',{Name='Settings',AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(320,418),BackgroundColor3=Color3.fromRGB(13,19,27),Visible=false,ZIndex=20},hud.screen)
-    new('UICorner',{CornerRadius=UDim.new(0,10)},panel)
-    local title=new('TextLabel',{Text='VICHOP · SETTINGS',BackgroundTransparency=1,TextColor3=Color3.fromRGB(235,244,248),Font=Enum.Font.GothamBold,TextSize=14,Position=UDim2.fromOffset(12,8),Size=UDim2.new(1,-24,0,26)},panel)
-    local open=new('TextButton',{Name='SettingsButton',Text='SETTINGS',AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-12,0,8),Size=UDim2.fromOffset(90,27),BackgroundColor3=Color3.fromRGB(27,40,52),TextColor3=Color3.fromRGB(235,244,248),Font=Enum.Font.Gotham,TextSize=10},hud.screen)
-    local rows={}
-    local function bind(name, object, callback)
-        local lastClick=-math.huge
-        local function activate()
-            if os.clock()-lastClick<0.2 then return end
-            lastClick=os.clock();callback()
+    local function callback(fn)
+        return function(value)
+            if not self.alive or not ctx:alive()or self.initializing or self.adjusting then return end
+            fn(value);save();self:refresh()
         end
-        ctx:connect('options:'..name,object.Activated,activate)
-        ctx:connect('options:mouse:'..name,object.MouseButton1Click,activate)
     end
-    local function save()ctx:saveConfig()end
-    local function cycle(values,value)
-        local at=1;for i,v in ipairs(values)do if v==value then at=i%#values+1;break end end;return values[at]
+    function self:resize()
+        if not self.window then return end
+        local camera=workspace.CurrentCamera
+        local viewport=camera and camera.ViewportSize or Vector2.new(800,600)
+        local layout=ui.layout(viewport.X,viewport.Y)
+        self.layout=layout
+        self.window.MinSize=Vector2.new(math.min(280,layout.width),math.min(220,layout.height))
+        self.window.MaxSize=Vector2.new(1000,900)
+        self.window:SetSize(UDim2.fromOffset(layout.width,layout.height))
+        self.window.UIElements.Main.Position=UDim2.fromScale(.5,.5)
+        local parts=self.window.UIElements
+        parts.SideBarContainer.Visible=not layout.compact
+        parts.SideBarContainer.Size=UDim2.new(0,layout.sidebar,1,-52)
+        parts.MainBar.Size=UDim2.new(1,-layout.sidebar,1,-(layout.compact and 110 or 52))
+        self.compactTabs.Visible=layout.compact
+        if self.library.UIScaleObj then self.library.UIScaleObj.Scale=1 end
+        -- Dropdowns open below their labels, with actual 44px choices and scrolling.
+        for _,control in pairs(self.controls)do
+            if control.UIElements and control.UIElements.Dropdown then
+                local selector=control.UIElements.Dropdown
+                local frame=control.DropdownFrame.UIElements
+                local title=frame.Container:FindFirstChild('TitleFrame')
+                if layout.compact then
+                    -- Stack the input under its label; preserve a full-width tap target.
+                    selector.Parent=frame.Container;selector.LayoutOrder=20
+                    selector.AnchorPoint=Vector2.new(0,0);selector.Position=UDim2.new()
+                    selector.Size=UDim2.new(1,0,0,44)
+                    if title then title.LayoutOrder=1;title.Size=UDim2.new(1,0,0,0)end
+                else
+                    selector.Parent=frame.Main;selector.AnchorPoint=Vector2.new(1,0)
+                    selector.Position=UDim2.new(1,0,0,0);selector.Size=UDim2.fromOffset(190,44)
+                    if title then title.Size=UDim2.new(1,-206,0,0)end
+                end
+            end
+        end
     end
-    local function redraw()
-        local c=ctx.config.nectarSaving
-        rows.mode.Text='Combat: '..(ctx.config.killMode=='walk'and 'Walk in field'or 'Fly above')
-        rows.nectar.Text='Nectar saving: '..(c.enabled and 'ON'or 'OFF')
-        rows.type.Text='Nectar: '..c.nectar
-        rows.planter.Text='Planter: '..c.planter
-        rows.field.Text='Field: '..c.field
-        rows.harvest.Text='Harvest: '..(({either='2 hours OR 100%',time='Every 2 hours',full='At 100%'})[c.harvest]or '2 hours OR 100%')
-        rows.quality.Text='AFK low quality: '..(ctx.config.lowQuality~=false and 'ON'or 'OFF')
-        rows.pause.Text='Fleet: '..(ctx.config.pauseHopping and 'PAUSED'or 'RUNNING')
-        rows.status.Text=ctx.nectar and ctx.nectar.status or 'Ready'
+    function self:_build()
+        self.initializing=true
+        self.library=ui.factory()
+        local library=self.library
+        local theme={};for k,v in pairs(library.Themes.Dark)do theme[k]=v end
+        theme.Name='Vichop Midnight'
+        theme.Background=Color3.fromRGB(10,18,24)
+        theme.Accent=Color3.fromRGB(17,35,41)
+        theme.Dialog=Color3.fromRGB(17,29,37)
+        theme.ElementBackground=Color3.fromRGB(19,33,42)
+        theme.Text=Color3.fromRGB(231,244,242)
+        theme.Icon=Color3.fromRGB(133,181,179)
+        theme.Placeholder=Color3.fromRGB(133,158,167)
+        theme.Toggle=Color3.fromRGB(100,230,192)
+        theme.Slider=theme.Toggle;theme.Primary=theme.Toggle;theme.Checkbox=theme.Toggle
+        theme.Outline=Color3.fromRGB(83,126,130)
+        theme.TabBackgroundActive=Color3.fromRGB(28,67,65)
+        theme.TabBackgroundActiveTransparency=0
+        theme.TabBackgroundHover=Color3.fromRGB(22,44,51)
+        theme.TabBackgroundHoverTransparency=0
+        theme.PanelBackground=theme.Background;theme.PanelBackgroundTransparency=0
+        library:AddTheme(theme)
+        local viewport=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800,600)
+        local layout=ui.layout(viewport.X,viewport.Y)
+        local window=library:CreateWindow({
+            Title='VICHOP',Author=ctx.role~='searcher'and 'Hunt. Maintain. Repeat.'or 'Find the next opportunity.',
+            Icon='hexagon',Folder='VichopUI',Theme=theme.Name,
+            Size=UDim2.fromOffset(layout.width,layout.height),
+            MinSize=Vector2.new(math.min(280,layout.width),math.min(220,layout.height)),
+            SideBarWidth=172,Resizable=false,AutoScale=false,Acrylic=false,Transparent=false,
+            NewElements=true,HideSearchBar=true,ScrollBarEnabled=false,
+            User={Enabled=false},Topbar={Height=52,ButtonsType='Default'},
+            OpenButton={Enabled=false},IgnoreAlerts=true,
+        })
+        self.window=window;self.panel=window.UIElements.Main
+        for _,gui in ipairs({library.ScreenGui,library.NotificationGui,library.DropdownGui,library.TooltipGui})do
+            if gui then gui.DisplayOrder=1100;gui.ResetOnSpawn=false end
+        end
+        if library.DropdownGui then library.DropdownGui.DisplayOrder=1200 end
+        local function touch(control)
+            local frame=element(control)
+            if frame and frame.UIElements and frame.UIElements.Main then
+                local main=frame.UIElements.Main
+                Instance.new('UISizeConstraint',main).MinSize=Vector2.new(0,64)
+            end
+            return control
+        end
+        local function tab(key,title,icon)
+            local value=window:Tab({Title=title,Icon=icon,ShowTabTitle=false,Border=false})
+            self.tabs[key]=value;return value
+        end
+        local room=ctx.connectRoom and tab('room','Room & accounts','users')or nil
+        local overview=tab('overview','Overview','layout-dashboard')
+        local combat=ctx.role~='searcher'and tab('combat','Combat','swords')or nil
+        local garden=ctx.role~='searcher'and tab('nectar','Nectar saving','sprout')or nil
+        local system=tab('performance','Performance','sliders-horizontal')
+        local function card(parent,key,title,desc)
+            self.controls[key]=touch(parent:Paragraph({Title=title,Desc=desc}));return self.controls[key]
+        end
+        local function toggle(parent,key,title,desc,value,fn)
+            self.controls[key]=touch(parent:Toggle({Title=title,Desc=desc,Value=value==true,Callback=callback(fn)}))
+            return self.controls[key]
+        end
+        local function dropdown(parent,key,title,desc,values,value,fn)
+            self.controls[key]=touch(parent:Dropdown({Title=title,Desc=desc,Values=values,Value=value,AllowNone=false,SearchBarEnabled=#values>5,MenuWidth=250,Callback=callback(fn)}))
+            return self.controls[key]
+        end
+        if room then
+            room:Section({Title='ONE ROOM. ONE FLEET.',TextSize=12,TextTransparency=.4})
+            card(room,'roomInfo','Bring your accounts together','Enter the same room key on Main and every Searcher. Apply the profile to connect.')
+            self.controls.roomKey=touch(room:Input({Title='Room key',Desc='A shared name for your fleet. 3–64 characters.',Value=ctx.config.roomKey or '',Placeholder='e.g. my-hive',Callback=callback(function(value)ctx.config.roomKey=tostring(value)end)}))
+            dropdown(room,'role','Account role','Main fights reported targets. Searcher finds and reports.',{'Main account','Searcher · search only'},ctx.config.selectedRole=='searcher'and 'Searcher · search only'or 'Main account',function(value)
+                ctx.config.selectedRole=value=='Searcher · search only'and 'searcher'or 'killer'
+            end)
+            self.controls.connect=touch(room:Button({Title='Join room / apply role',Desc='Connect this account with the saved room and role.',Icon='log-in',Callback=function()
+                if not ctx:alive()then return end
+                local ok,message=ctx.connectRoom()
+                ctx.connectionMessage=message
+                change(self.controls.roomInfo,ok and 'Connected'or 'Could not connect',message)
+                self:refresh()
+            end}))
+            card(room,'peers','Accounts online','Join a room to see your fleet.')
+        end
+        overview:Section({Title='YOUR OPERATIONS',TextSize=12,TextTransparency=.4})
+        card(overview,'status','Ready when you are','Your live status appears here.')
+        local metricGroup=not layout.compact and overview:Group()or overview
+        card(metricGroup,'kills','0','TOTAL KILLS')
+        if ctx.role~='searcher'then card(metricGroup,'stingers','0','STINGERS EARNED')end
+        card(overview,'session','Session at a glance','Your run is ready.')
+        for _,key in ipairs({'kills','stingers'})do
+            local frame=element(self.controls[key])
+            if frame and frame.UIElements.Title then frame.UIElements.Title.TextSize=32 end
+        end
+        local hero=element(self.controls.status)
+        if hero and hero.UIElements.Title then hero.UIElements.Title.TextSize=24 end
+        toggle(overview,'running','Run fleet','Turn off to pause automation. Closing this window keeps it running.',not ctx.config.pauseHopping,function(value)
+            ctx.config.pauseHopping=not value
+            if application and application.runtime then application.runtime.config.pauseHopping=not value end
+        end)
+        if ctx.role~='searcher'then
+            combat:Section({Title='CHOOSE YOUR APPROACH',TextSize=12,TextTransparency=.4})
+            dropdown(combat,'mode','Combat style','Choose airborne safety or movement through the field.',{'Fly above','Walk in field'},labelFor(MODE,ctx.config.killMode,'Fly above'),function(value)
+                if MODE[value]then ctx.config.killMode=MODE[value]end
+            end)
+            toggle(combat,'dontHop',"Don't hop on Main",'Main waits for reports. Off lets Main search when no reported target is ready.',ctx.config.dontHop~=false,function(value)ctx.config.dontHop=value end)
+            card(combat,'combatInfo','Walk with purpose','Walking prioritizes Impale, Rage and Flame Fuel, avoids nearby spike warnings, then faces your ordinary flames while digging.')
+            card(combat,'equipment','Dark flames','Dark Scythe is required for dark-flame conversion. Other collectors still dig and collect tokens.')
+            garden:Section({Title='YOUR NECTAR ROUTINE',TextSize=12,TextTransparency=.4})
+            local config=ctx.config.nectarSaving
+            toggle(garden,'nectar','Maintain nectar','Only the planter you choose is managed. Other planters stay untouched.',config.enabled,function(value)
+                config.enabled=value;if ctx.nectar then ctx.nectar.nextCheck=0 end
+            end)
+            dropdown(garden,'nectarType','Nectar','Choose the nectar to preserve.',nectar.names,config.nectar,function(value)
+                local fields=nectar.fields[value]
+                if not fields then return end
+                config.nectar=value
+                config.field=ui.pick(config.field,fields)
+                self.adjusting=true
+                self.controls.field:Refresh(fields)
+                self.controls.field:Select(config.field)
+                self.adjusting=false
+                if ctx.nectar then ctx.nectar.nextCheck=0 end
+            end)
+            dropdown(garden,'planter','Planter','Choose one from your inventory.',nectar.planters,config.planter,function(value)
+                config.planter=ui.pick(value,nectar.planters,config.planter)
+            end)
+            dropdown(garden,'field','Field','Only fields that give your selected nectar are shown.',nectar.fields[config.nectar],config.field,function(value)
+                config.field=ui.pick(value,nectar.fields[config.nectar],config.field)
+            end)
+            dropdown(garden,'harvest','Harvest when','The planter is replanted after a confirmed harvest.',{'2 hours or full growth','Every 2 hours','Full growth only'},labelFor(HARVEST,config.harvest,'2 hours or full growth'),function(value)
+                if HARVEST[value]then config.harvest=HARVEST[value]end
+            end)
+            card(garden,'nectarStatus','Garden status','Waiting for the next check.')
+        end
+        local search=tab('search','Search settings','scan-search')
+        ctx.config.search=ctx.config.search or {minLevel=1,maxLevel=20,onlyGifted=false,maxInServer=5,hopDelay=4}
+        toggle(search,'saveFinds','Save finds and keep hopping','Off keeps the Searcher in the target server until Main arrives, for up to 60 seconds.',ctx.config.saveFinds~=false,function(value)ctx.config.saveFinds=value end)
+        toggle(search,'sharedSearch',"Use Main's search settings",'Searchers follow the room settings published by Main. Turn off for local filters.',ctx.config.useMainSettings~=false,function(value)ctx.config.useMainSettings=value end)
+        local function shared(key,value)ctx.config.search[key]=value;ctx.roomSettingsDirty=true end
+        toggle(search,'gifted','Only gifted Vicious Bees','Report only a target positively identified as gifted.',ctx.config.search.onlyGifted,function(value)shared('onlyGifted',value)end)
+        local levels={};for i=1,20 do levels[#levels+1]=tostring(i)end
+        dropdown(search,'minLevel','Minimum level','Lower bound for reported targets.',levels,tostring(ctx.config.search.minLevel),function(value)
+            local level=tonumber(value);if level then shared('minLevel',level);if ctx.config.search.maxLevel<level then shared('maxLevel',level);self.controls.maxLevel:Select(tostring(level))end end
+        end)
+        dropdown(search,'maxLevel','Maximum level','Upper bound for reported targets.',levels,tostring(ctx.config.search.maxLevel),function(value)
+            local level=tonumber(value);if level then shared('maxLevel',level);if ctx.config.search.minLevel>level then shared('minLevel',level);self.controls.minLevel:Select(tostring(level))end end
+        end)
+        dropdown(search,'population','Max in server','Prepare destinations below this player count.',{'2','3','4','5','6'},tostring(ctx.config.search.maxInServer),function(value)local n=tonumber(value);if n then shared('maxInServer',n)end end)
+        dropdown(search,'hopDelay','Hop delay','Minimum seconds in an arrival context before the next hop.',{'4','5','6','8','10','15','20','30'},tostring(ctx.config.search.hopDelay),function(value)local n=tonumber(value);if n then shared('hopDelay',n)end end)
+        card(search,'searchNote','Room settings','Main publishes these filters to its room. Local Searcher overrides stay on this account.')
+        system:Section({Title='BUILT FOR LONG RUNS',TextSize=12,TextTransparency=.4})
+        toggle(system,'quality','AFK low quality','Simplified materials, hidden bee visuals, quiet audio and fewer cosmetic effects.',ctx.config.lowQuality~=false,function(value)
+            ctx.config.lowQuality=value;performance:apply(value)
+        end)
+        dropdown(system,'fps','Frame limit','Lower frame limits reduce rendering work while the game stays active.',{'20 FPS','30 FPS','45 FPS','60 FPS'},tostring(tonumber(ctx.config.fpsLimit)or 30)..' FPS',function(value)
+            local fps=tonumber(tostring(value):match('^(%d+)'))
+            if fps and (fps==20 or fps==30 or fps==45 or fps==60)then ctx.config.fpsLimit=fps;if ctx.config.lowQuality~=false and type(setfpscap)=='function'then pcall(setfpscap,fps)end end
+        end)
+        card(system,'saved','Preferences','Saved automatically on this Roblox account.')
+        card(system,'about','Made for the long run','Clear controls. Quiet automation.\nInterface: WindUI · Footagesus · MIT')
+        self.compactTabs=Instance.new('ScrollingFrame')
+        self.compactTabs.Name='VichopPages';self.compactTabs.Position=UDim2.fromOffset(12,56)
+        self.compactTabs.Size=UDim2.new(1,-24,0,48);self.compactTabs.BackgroundTransparency=1
+        self.compactTabs.BorderSizePixel=0;self.compactTabs.ScrollBarThickness=0
+        self.compactTabs.AutomaticCanvasSize=Enum.AutomaticSize.X;self.compactTabs.CanvasSize=UDim2.new()
+        self.compactTabs.ScrollingDirection=Enum.ScrollingDirection.X;self.compactTabs.Parent=window.UIElements.Main
+        local list=Instance.new('UIListLayout');list.FillDirection=Enum.FillDirection.Horizontal;list.Padding=UDim.new(0,6);list.Parent=self.compactTabs
+        for _,key in ipairs({'room','overview','combat','search','nectar','performance'})do
+            local page=self.tabs[key]
+            if page then
+                local button=Instance.new('TextButton')
+                button.Name=key;button.Text=key=='nectar'and 'Nectar'or key=='performance'and 'Quality'or key:gsub('^%l',string.upper)
+                button.Size=UDim2.fromOffset(key=='overview'and 94 or 82,44)
+                button.TextSize=14;button.Font=Enum.Font.GothamMedium
+                button.TextColor3=theme.Text;button.BackgroundColor3=theme.ElementBackground;button.BorderSizePixel=0
+                button.Parent=self.compactTabs
+                local corner=Instance.new('UICorner');corner.CornerRadius=UDim.new(0,10);corner.Parent=button
+                ctx:connect('ui:page:'..key,button.Activated,function()page:Select()end)
+            end
+        end
+        self:resize()
+        local camera=workspace.CurrentCamera
+        if camera then ctx:connect('ui:viewport',camera:GetPropertyChangedSignal('ViewportSize'),function()self:resize()end)end
+        if room and not ctx.config.unifiedConnected then room:Select()else overview:Select()end
+        window:OnClose(function()if ctx:alive()and hud.window then hud.window.Visible=true end end)
+        self.initializing=false;self:refresh()
+        hud.window.Visible=false
     end
-    local function row(name,y,callback)
-        rows[name]=button('',y,panel);rows[name].Name=name;bind(name,rows[name],function()callback();save();redraw()end)
+    function self:refresh()
+        if not self.window or self.window.Closed or not self.alive then return end
+        local stats=hud.stats or ctx.stats or {}
+        change(self.controls.status,(hud.state or ctx.state or 'READY'):gsub('_',' '),hud.detail or ctx.detail or 'Ready')
+        change(self.controls.kills,tostring(stats.totalKills or 0),ctx.role~='searcher'and 'TOTAL KILLS'or 'SEARCHER READY')
+        change(self.controls.stingers,tostring(stats.totalStingers or 0),'STINGERS EARNED')
+        local uptime=math.max(0,os.time()-(tonumber(stats.startedAt)or hud.startedAt or os.time()))
+        local time=string.format('%02dh %02dm',math.floor(uptime/3600),math.floor(uptime/60)%60)
+        change(self.controls.session,'This session',ctx.role~='searcher'and (tostring(stats.sessionKills or 0)..' kills  ·  '..tostring(stats.sessionStingers or 0)..' stingers  ·  '..time)or ('Fleet '..tostring(ctx.activeSearchers or '—')..' online  ·  '..time))
+        change(self.controls.nectarStatus,'Garden status',ctx.nectar and ctx.nectar.status or 'Disabled')
+        local roomState=ctx.roomState
+        if roomState then
+            local lines={}
+            for _,peer in ipairs(roomState.peers or {})do lines[#lines+1]=(peer.name or 'Account')..'  ·  '..(peer.role=='killer'and 'Main'or 'Searcher')..'  ·  '..(peer.state or 'Ready')end
+            change(self.controls.peers,tostring(#(roomState.peers or {}))..' accounts online',#lines>0 and table.concat(lines,'\n')or 'Waiting for the next heartbeat.')
+        end
+        if ctx.connectionMessage then change(self.controls.roomInfo,'Room & account',ctx.connectionMessage)end
+        change(self.controls.saved,'Preferences',self.saved or 'Saved automatically on this Roblox account.')
     end
-    row('mode',42,function()ctx.config.killMode=ctx.config.killMode=='walk'and 'fly'or 'walk'end)
-    row('nectar',76,function()local c=ctx.config.nectarSaving;c.enabled=not c.enabled;if ctx.nectar then ctx.nectar.nextCheck=0 end end)
-    row('type',110,function()local c=ctx.config.nectarSaving;c.nectar=cycle(nectar.names,c.nectar);c.field=nectar.fields[c.nectar][1]end)
-    row('planter',144,function()local c=ctx.config.nectarSaving;c.planter=cycle(nectar.planters,c.planter)end)
-    row('field',178,function()local c=ctx.config.nectarSaving;c.field=cycle(nectar.fields[c.nectar],c.field)end)
-    row('harvest',212,function()local c=ctx.config.nectarSaving;c.harvest=cycle({'either','time','full'},c.harvest)end)
-    row('quality',246,function()ctx.config.lowQuality=not(ctx.config.lowQuality~=false);performance:apply(ctx.config.lowQuality)end)
-    row('pause',280,function()ctx.config.pauseHopping=not ctx.config.pauseHopping end)
-    rows.status=new('TextLabel',{Text='',BackgroundTransparency=1,TextColor3=Color3.fromRGB(145,175,185),Font=Enum.Font.Gotham,TextSize=10,Position=UDim2.fromOffset(12,316),Size=UDim2.new(1,-24,0,24),TextWrapped=true},panel)
-    new('TextLabel',{Text='Dark flame conversion requires Dark Scythe.',BackgroundTransparency=1,TextColor3=Color3.fromRGB(145,175,185),Font=Enum.Font.Gotham,TextSize=10,Position=UDim2.fromOffset(12,346),Size=UDim2.new(1,-24,0,22)},panel)
-    local close=button('Save & close',379,panel)
-    bind('close',close,function()panel.Visible=false end)
-    bind('open',open,function()redraw();panel.Visible=not panel.Visible end)
-    redraw();ctx.options={panel=panel,rows=rows,refresh=redraw}
-    return ctx.options
+    function self:open()
+        if self.loading or not self.alive then return end
+        if self.window then self.window:Open();if self.window.SetToTheCenter then self.window:SetToTheCenter()end;hud.window.Visible=false;self:refresh();return end
+        self.loading=true
+        ctx:spawn('ui:open',function(token)
+            local ok,err=pcall(function()self:_build()end)
+            self.loading=false
+            if not ok and token.alive()then
+                self.lastError=tostring(err):sub(1,600)
+                hud.detail='Interface could not open. Re-execute the latest loader.'
+                warn('[Vichop] Interface could not open; see runtime options.lastError')
+                if self.library then self.library.Creator.DisconnectAll()end
+                if self.window then self.window:Destroy();self.window=nil end
+                hud.window.Visible=true
+            end
+        end)
+    end
+    function self:destroy()
+        if not self.alive then return end;self.alive=false
+        ctx:cancel('ui:open');ctx:disconnect('ui:viewport')
+        for key in pairs(self.tabs)do ctx:disconnect('ui:page:'..key)end
+        if self.library then self.library.Creator.DisconnectAll()end
+        if self.window then self.window:Destroy()end
+    end
+    ctx:addCleanup(function()self:destroy()end)
+    ctx.options=self
+    return self
 end
 return Options

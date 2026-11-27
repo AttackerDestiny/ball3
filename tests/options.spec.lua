@@ -1,22 +1,76 @@
 local Nectar=assert(loadfile('src/shared/nectar.lua'))()
-local clock=0;local ctx={config={killMode='fly',nectarSaving={enabled=false,nectar='Comforting',planter='Paper',field='Dandelion Field',harvest='either'}},events={},saves=0}
-function ctx:connect(key,signal,callback)self.events[key]=callback end
-function ctx:saveConfig()self.saves=self.saves+1 end
-local env=setmetatable({
- Instance={new=function()return {}end},Color3={fromRGB=function()return {}end},UDim2={fromOffset=function()return {}end,fromScale=function()return {}end,new=function()return {}end},UDim={new=function()return {}end},Vector2={new=function()return {}end},Enum={Font={Gotham='Gotham',GothamBold='Bold'}},os={clock=function()return clock end}
-},{__index=_G})
-local mod=assert(loadfile('src/shared/options.lua','t',env))()
-local perf={apply=function(self,value)self.value=value end}
-local ui=mod.new(ctx,{screen={}},Nectar,perf)
-ctx.events['options:type']();assert(ctx.config.nectarSaving.nectar=='Invigorating'and ctx.config.nectarSaving.field=='Clover Field')
-ctx.events['options:field']();assert(ctx.config.nectarSaving.field=='Cactus Field')
-ctx.events['options:harvest']();assert(ctx.config.nectarSaving.harvest=='time')
-print('ok 1 - selecting a nectar chooses a compatible field and persists harvest preferences')
-local before=ctx.saves
-ctx.events['options:mode']();assert(ctx.config.killMode=='walk');ctx.events['options:mouse:mode']();assert(ctx.config.killMode=='walk'and ctx.saves==before+1)
-clock=.3;ctx.events['options:mouse:mode']();assert(ctx.config.killMode=='fly'and ctx.saves==before+2)
-print('ok 2 - desktop and touch activation share a debounce and save exactly once')
-ctx.events['options:quality']();assert(ctx.config.lowQuality==false and perf.value==false)
-ctx.events['options:pause']();assert(ctx.config.pauseHopping)
-print('ok 3 - quality and fleet controls apply settings without starting a second controller')
-print('Passed 3 settings tests')
+local Interface=assert(loadfile('src/shared/interface.lua'))()
+local function fixture(role)
+ local ctx={role=role or 'killer',config={killMode='fly',nectarSaving={enabled=false,nectar='Comforting',planter='Paper',field='Dandelion Field',harvest='either'}},events={},saves=0,tasks={},cleanups={}}
+ function ctx:alive()return true end
+ function ctx:connect(k,_,fn)self.events[k]=fn end
+ function ctx:disconnect(k)self.events[k]=nil end
+ function ctx:cancel(k)self.tasks[k]=nil end
+ function ctx:saveConfig()self.saves=self.saves+1;return true end
+ function ctx:addCleanup(fn)self.cleanups[#self.cleanups+1]=fn end
+ function ctx:spawn(k,fn)self.tasks[k]=true;fn({alive=function()return true end})end
+ local function frame()local title={};return {UIElements={Main={},Container={FindFirstChild=function()return title end}},SetTitle=function(self,v)self.title=v end,SetDesc=function(self,v)self.desc=v end}end
+ local tab={}
+ function tab:Section()end
+ function tab:Group()return self end
+ function tab:Select()self.selected=true end
+ function tab:Paragraph(c)return {ParagraphFrame=frame(),config=c}end
+ function tab:Toggle(c)return {ToggleFrame=frame(),config=c,Set=function()end}end
+ function tab:Dropdown(c)
+  local v={DropdownFrame=frame(),UIElements={Dropdown={}},config=c}
+  function v:Refresh(values)self.values=values end
+  function v:Select(value)self.value=value;self.config.Callback(value)end
+  return v
+ end
+ local wnd={UIElements={Main={},MainBar={},SideBarContainer={}}}
+ function wnd:Tab()return setmetatable({},{__index=tab})end
+ function wnd:SetSize(size)self.size=size end
+ function wnd:OnClose(fn)self.onClose=fn end
+ function wnd:Destroy()self.destroyed=true end
+ function wnd:Open()self.Closed=false end
+ local calls,disconnects=0,0
+ local library={Themes={Dark={}},ScreenGui={},NotificationGui={},DropdownGui={},TooltipGui={},Creator={DisconnectAll=function()disconnects=disconnects+1 end}}
+ function library:AddTheme()end
+ function library:CreateWindow(config)self.config=config;return wnd end
+ local viewport={X=900,Y=700}
+ local env=setmetatable({Instance={new=function()return {}end},Color3={fromRGB=function()return {}end},UDim2={fromScale=function(x,y)return {xs=x,ys=y}end,fromOffset=function(x,y)return {width=x,height=y}end,new=function(xs,x,ys,y)return {xscale=xs,x=x,yscale=ys,y=y}end},UDim={new=function()return {}end},Vector2={new=function(x,y)return {X=x,Y=y}end},Enum={AutomaticSize={X='X'},ScrollingDirection={X='X'},FillDirection={Horizontal='H'},Font={GothamMedium='M'}},workspace={CurrentCamera={ViewportSize=viewport,GetPropertyChangedSignal=function()return {}end}},warn=function()end},{__index=_G})
+ local options=assert(loadfile('src/shared/options.lua','t',env))()
+ local perf={apply=function(self,v)self.value=v end}
+ local hud={window={Visible=true},state='PAUSED',detail='Ready',stats={totalKills=5,totalStingers=13},startedAt=os.time()}
+ local o=options.new(ctx,hud,Nectar,perf,{factory=function()calls=calls+1;return library end,layout=Interface.layout,pick=Interface.pick})
+ return {ui=o,ctx=ctx,perf=perf,library=library,wnd=wnd,viewport=viewport,calls=function()return calls end,disconnects=function()return disconnects end}
+end
+local n=0;local function test(name,fn)fn();n=n+1;print('ok '..n..' - '..name)end
+test('library is lazy and repeated opening uses one window',function()
+ local f=fixture();assert(f.calls()==0);f.ui:open();assert(f.calls()==1 and f.ui.window and not f.ui.lastError,f.ui.lastError);f.ui:open();assert(f.calls()==1)
+end)
+test('nectar dropdown refreshes compatible fields and persists selection',function()
+ local f=fixture();f.ui:open();f.ui.controls.nectarType.config.Callback('Invigorating');assert(f.ctx.config.nectarSaving.nectar=='Invigorating');assert(f.ctx.config.nectarSaving.field=='Clover Field');assert(f.ui.controls.field.values[1]=='Clover Field');assert(f.ctx.saves==1)
+end)
+test('combat, harvest and frame controls store values rather than cycling',function()
+ local f=fixture();f.ui:open();f.ui.controls.mode.config.Callback('Walk in field');f.ui.controls.harvest.config.Callback('Full growth only');f.ui.controls.fps.config.Callback('20 FPS');assert(f.ctx.config.killMode=='walk'and f.ctx.config.nectarSaving.harvest=='full'and f.ctx.config.fpsLimit==20)
+end)
+test('run and quality switches map directly to existing runtime settings',function()
+ local f=fixture();f.ui:open();f.ui.controls.running.config.Callback(false);f.ui.controls.quality.config.Callback(false);assert(f.ctx.config.pauseHopping and f.ctx.config.lowQuality==false and f.perf.value==false)
+end)
+test('searcher gets overview and performance without killer controls',function()
+ local f=fixture('searcher');f.ui:open();assert(f.ui.tabs.overview and f.ui.tabs.performance and not f.ui.tabs.combat and not f.ui.controls.nectar)
+end)
+test('cleanup disconnects library and rejects stale control callbacks',function()
+ local f=fixture();f.ui:open();f.ui:destroy();assert(f.wnd.destroyed and f.disconnects()==1);local saves=f.ctx.saves;f.ui.controls.mode.config.Callback('Walk in field');assert(f.ctx.saves==saves)
+end)
+test('portrait and landscape layouts fit without shrinking tap targets',function()
+ for _,size in ipairs({{360,800},{800,360},{1280,720},{320,568}})do local l=Interface.layout(size[1],size[2]);assert(l.width<=size[1]-24 and l.height<=size[2]-40 and l.minTap>=44)end
+ assert(Interface.layout(360,800).compact and Interface.layout(360,800).sidebar==0);assert(not Interface.layout(1280,720).compact)
+end)
+test('compact dropdowns stack below labels and restore beside labels on wide layouts',function()
+ local f=fixture();f.ui:open();local control=f.ui.controls.field
+ f.viewport.X=360;f.viewport.Y=800;f.ui:resize()
+ assert(control.UIElements.Dropdown.Parent==control.DropdownFrame.UIElements.Container)
+ assert(control.UIElements.Dropdown.Size.xscale==1 and control.UIElements.Dropdown.Size.y==44)
+ assert(not f.wnd.UIElements.SideBarContainer.Visible and f.ui.compactTabs.Visible)
+ f.viewport.X=900;f.viewport.Y=700;f.ui:resize()
+ assert(control.UIElements.Dropdown.Parent==control.DropdownFrame.UIElements.Main)
+ assert(control.UIElements.Dropdown.Size.width==190 and f.wnd.UIElements.SideBarContainer.Visible)
+end)
+print('Passed '..n..' premium interface checks')
