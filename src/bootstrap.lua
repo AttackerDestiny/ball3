@@ -121,6 +121,10 @@ function Bootstrap.run(settings,modules)
                 local result=runtime:roomRPC(args)
                 if result and result.ok then
                     ctx.roomState=result;runtime.roomSettings=result.settings
+                    if result.settings and type(result.settings.paused)=='boolean' then
+                        runtime.config.pauseHopping=result.settings.paused
+                        ctx.config.pauseHopping=result.settings.paused
+                    end
                     ctx.nectar=runtime.nectar
                     if args.settings then ctx.roomSettingsDirty=false end
                     app.options:refresh()

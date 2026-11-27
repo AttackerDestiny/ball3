@@ -18531,7 +18531,14 @@ function Options.new(ctx,hud,nectar,performance,ui)
         toggle(overview,'running','Run fleet','Turn off to pause automation. Closing this window keeps it running.',not ctx.config.pauseHopping,function(value)
             ctx.config.pauseHopping=not value
             ctx.roomSettingsDirty=true
-            if application and application.runtime then application.runtime.config.pauseHopping=not value end
+            if application and application.runtime then
+                application.runtime.config.pauseHopping=not value
+                if application.runtime.roomRPC then
+                    application.runtime:roomRPC({paused=not value,state=application.runtime.state})
+                end
+            elseif ctx.roomRPC then
+                ctx:roomRPC({paused=not value,state=ctx.state})
+            end
         end)
         if ctx.role~='searcher'then
             combat:Section({Title='CHOOSE YOUR APPROACH',TextSize=12,TextTransparency=.4})
@@ -20027,6 +20034,10 @@ function Bootstrap.run(settings,modules)
                 local result=runtime:roomRPC(args)
                 if result and result.ok then
                     ctx.roomState=result;runtime.roomSettings=result.settings
+                    if result.settings and type(result.settings.paused)=='boolean' then
+                        runtime.config.pauseHopping=result.settings.paused
+                        ctx.config.pauseHopping=result.settings.paused
+                    end
                     ctx.nectar=runtime.nectar
                     if args.settings then ctx.roomSettingsDirty=false end
                     app.options:refresh()
