@@ -143,3 +143,7 @@ assert(loadstring(readfile("vichop_searcher_v2.lua")))()
 Account configuration uses `vichop_config_<RobloxUserId>.json`; installer identities use `vichop_device_<role>_<RobloxUserId>.json`; resume state uses `vichop_<role>_resume_<RobloxUserId>.json`. These files and their `.tmp` copies are private credentials or recovery state. Preserve them across restarts.
 
 Start a searcher and killer and observe an exact-server hop, target publication, departure acknowledgement, exclusive killer claim, and continuation after teleport. A reported kill needs a real death signal or verified reward evidence. Automated checks cover coordination, enrollment and Lua recovery but do not prove live gameplay outcomes. Record live observations separately and measure Supabase usage before expanding a continuously running fleet.
+
+## Killer feature settings
+
+After loading, select SETTINGS at the top right. Combat switches between Fly above and Walk in field. Nectar saving lets you choose a nectar, planter, compatible field and either a two-hour timer, 100% growth or whichever comes first. Enable nectar saving after choosing; it starts OFF to preserve existing planter work. Dark flame conversion requires Dark Scythe. AFK low quality starts ON for both roles. Settings persist per account; Fleet PAUSED/RUNNING controls the killer while keeping the panel available. See [features](features.md) for details.

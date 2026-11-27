@@ -1,6 +1,7 @@
 local Core = modules["shared/core"]
 local ctx = Core.new("searcher")
 if not ctx then return end
+local performance = modules["shared/performance"] and modules["shared/performance"].new(ctx)
 local watcher = modules["shared/monsters"].new(ctx)
 local hud = modules["shared/hud"] and modules["shared/hud"].new(ctx) or nil
 if hud then ctx.onStatus = function(state, detail) hud:update(state, detail, {activeSearchers = ctx.activeSearchers}) end end

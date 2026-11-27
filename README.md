@@ -31,6 +31,16 @@ Teleports use the cached local role script without downloading the loader again.
 
 Keep the owner URLs private. Their downloaded installers contain a revocable role enrollment key, the project URL and publishable key. They contain no Supabase administrator key or account credential. Generated private loaders and links stay under ignored `.local/loaders/`; public support bundles contain no credentials.
 
+## Killer controls
+
+Open **SETTINGS** at the top right. Select **Fly above** or **Walk in field**. Walking prioritizes Vicious Bee impale tokens, Rage and Flame Fuel, avoids nearby spike warnings, faces your ordinary flames, and digs with the equipped collector. Dark flame conversion requires Dark Scythe; other collectors still dig but cannot gain that ability. Travel into a field may use a bounded aerial approach; combat inside the field uses Humanoid walking.
+
+**Nectar saving** is disabled until you choose a nectar, planter, compatible field and harvest trigger, then enable it. It manages that explicit planter only, between hunts. Choose two hours, 100% growth, or whichever happens first. It confirms harvest/placement before changing its saved lifecycle, collects nearby drops, and replants the same selection. Other planter types and other players' planters are left alone. A selected planter already growing in an incompatible nectar field is reported instead of harvested. Full slots or unavailable inventory defer planting. Timers persist per account; for a planter first discovered after installation, its initial age is estimated from growth and its game-defined growth duration.
+
+The **AFK low quality** preset is enabled for both roles: 30 FPS where supported, minimum graphics, hidden bee/flower visuals, muted sounds, disabled cosmetic effects and shadows, and simplified materials. Gameplay instances and collectible icons remain intact. Initialization is processed in batches and new visuals use event callbacks. Turning it off or stopping the runtime restores saved properties. This reduces rendering work; native client/executor hangs and all bee-loading script costs cannot be eliminated by visual settings.
+
+**Fleet: PAUSED/RUNNING** pauses the killer without closing settings. Preferences are saved per account and survive hops and loader updates. See [feature validation](docs/features.md) for the tests and remaining live checks.
+
 ## Behavior
 
 Searchers prepare their next exact server while looking for a living Vicious Bee. An empty scan needs no departure request. A confirmed target is published and its departure acknowledged before the searcher leaves. The killer claims a ready target, joins its exact server, confirms the death and settles the stinger reward before recording the result. Database leases prevent two phones from claiming the same destination or target.

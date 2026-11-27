@@ -1,0 +1,23 @@
+# Nectar saving, walking combat and AFK quality
+
+The implementation uses the supplied Atlas rewrite as a behavioral reference, with compact Vichop modules and direct game data inspection. The Atlas script is never executed or downloaded. The controller has one movement owner: planter maintenance runs between jobs; walking releases the flight constraints, and returning to flight releases walking commands. Character rotation/collisions are restored on cleanup. Existing claim and durable outcome handling are retained.
+
+## Nectar saving
+
+Settings select one nectar, one planter and one matching field. There is no adaptive nectar/cycle scheduler. Supported nectar types are Comforting, Invigorating, Motivating, Refreshing and Satisfying. Available regular planter choices run from Paper through Plenty. Harvest modes are `either` (two hours or full), `time` (two hours) and `full` (100%). Paper and other non-reusable planters consume inventory normally; no purchases are made automatically.
+
+The selected planter is resolved from `LocalPlanters.CheckForNearbyHarvestablePlanters` data using the executor upvalue API. It must be active and owned locally. An unavailable API is shown as a maintenance status, without issuing requests. Live growth and game-defined planter types are used, and the per-account `vichop_nectar_<UserId>.json` stores the lifecycle across joins. First observation of an existing planter estimates its initial age from growth; newly planted timers begin at verified placement. Growth reset starts a fresh lifecycle. Maintenance checks at most every 15 seconds while idle. Harvesting and planting send one request then wait for observable state confirmation; no ordinary inspection harvests a planter. Maintenance is bounded and does not run over an active hunt.
+
+## Walking and flames
+
+Walking identifies the target field by its geometry, clamps goals within it, gives impale/Rage/Flame Fuel tokens priority, and uses movement progress with bounded pathfinding retries when blocked. Tokens are physically approached; a collection attempt is not reported as a confirmed reward. Spike warnings divert the next walking goal. Personal `LocalFlames` FX data supplies short-lived ordinary/dark flame state; other players' flames and expired flames are ignored. The character faces an ordinary flame within range while activating its collector (or the normal ToolCollect request). Actual conversion to dark flame remains controlled by the game and requires Dark Scythe. Mode changes release the previous movement owner.
+
+## Validation
+
+Automated checks cover harvest boundaries and malformed selections, ownership, occupied slots, unavailable inventory, persisted age/reset, token URL normalization and priority, field scope, flame ownership/expiry/dark updates, hazard rejection, stop cleanup, visual preservation/restoration, and settings persistence/debounce. The existing backend, hive, transport, reward and movement tests also pass.
+
+Both connected Mac clients loaded the AFK preset with hopping paused. The killer showed 30 FPS via the executor cap and no Vichop errors. A live walking pilot made 20 MoveTo updates over eight seconds in Dandelion Field; sampled positions stayed on the ground and moved around the field. Live planter inspection read the owned Petal/Hydroponic/Pesticide planters and correctly decided that the small Petal growth was not ready to harvest. The settings panel was inspected visually, and a combat selector change was observed both in runtime state and saved account JSON.
+
+No live Vicious Bee was present during these feature tests. The test account used Tide Popper, so a real high-level walking kill and actual dark-flame conversion were not observed. The two-hour harvest/replant cycle was checked with deterministic fixtures rather than waiting two hours or harvesting the user's immature planters. The searcher had no Paper planter inventory for an independent placement test. Delta Android execution remains unverified. These limits are separate from the earlier live kills recorded in validation.md.
+
+The test clients are left paused, with nectar saving OFF. The removed Mac Vichop autoexecute file is left untouched. Use the same owner loader for updates, then configure the feature in SETTINGS and select RUNNING when ready.

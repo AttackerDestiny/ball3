@@ -160,6 +160,7 @@ function Core.new(role)
     end
     ctx.shutdown = function(reason) ctx:stop(reason) end
     function ctx:readJson(path) return readJson(services.HttpService, path) end
+    function ctx:saveConfig() return self:writeJson(configPath, self.config) end
     function ctx:writeJson(path, value)
         if type(writefile) ~= "function" then return false end
         local encodedOk, encoded = pcall(services.HttpService.JSONEncode, services.HttpService, value)
@@ -373,6 +374,37 @@ function Core.new(role)
 end
 
 return Core
+end)()
+
+modules["shared/fields"] = (function()
+-- Field geometry is shared by walking combat and explicit nectar maintenance.
+local Fields = {}
+function Fields.contains(zone, position, margin)
+    if not zone or not position then return false end
+    local p = zone.CFrame:PointToObjectSpace(position)
+    local inset = margin or 0
+    return math.abs(p.X) <= math.max(0, zone.Size.X / 2 - inset)
+        and math.abs(p.Z) <= math.max(0, zone.Size.Z / 2 - inset)
+        and math.abs(p.Y) < 35
+end
+function Fields.at(position)
+    local folder = workspace:FindFirstChild("FlowerZones")
+    if not folder then return nil end
+    local best, distance
+    for _, zone in ipairs(folder:GetChildren()) do
+        if zone:IsA("BasePart") and Fields.contains(zone, position) then
+            local d = math.abs(zone.Position.Y - position.Y)
+            if not distance or d < distance then best, distance = zone, d end
+        end
+    end
+    return best
+end
+function Fields.clamp(zone, position, margin)
+    local p = zone.CFrame:PointToObjectSpace(position)
+    local x, z = math.max(0, zone.Size.X / 2 - (margin or 4)), math.max(0, zone.Size.Z / 2 - (margin or 4))
+    return zone.CFrame:PointToWorldSpace(Vector3.new(math.clamp(p.X, -x, x), zone.Size.Y / 2 + 2, math.clamp(p.Z, -z, z)))
+end
+return Fields
 end)()
 
 modules["shared/hive"] = (function()
@@ -906,6 +938,312 @@ end
 return Monsters
 end)()
 
+modules["shared/nectar"] = (function()
+-- Explicit nectar/planter maintenance; no automatic nectar or cycle selection.
+local Nectar = {}
+Nectar.names={'Comforting','Invigorating','Motivating','Refreshing','Satisfying'}
+Nectar.planters={'Paper','Plastic','Candy','Red Clay','Blue Clay','Tacky','Pesticide','Heat-Treated','Hydroponic','Petal','Plenty'}
+Nectar.fields={Comforting={'Dandelion Field','Bamboo Field','Pine Tree Forest'},Invigorating={'Clover Field','Cactus Field','Mountain Top Field','Pepper Patch'},Motivating={'Mushroom Field','Spider Field','Stump Field','Rose Field'},Refreshing={'Blue Flower Field','Strawberry Field','Coconut Field'},Satisfying={'Sunflower Field','Pineapple Patch','Pumpkin Patch'}}
+local function has(list,value)for _,v in ipairs(list or {})do if value==v then return true end end return false end
+function Nectar.validate(config)
+    return type(config)=='table'and has(Nectar.names,config.nectar)and has(Nectar.planters,config.planter)
+        and has(Nectar.fields[config.nectar],config.field)and has({'either','time','full'},config.harvest or 'either')
+end
+function Nectar.due(growth,age,condition)
+    growth=tonumber(growth);age=tonumber(age)
+    if not growth or growth~=growth or growth<0 or growth>1 then return false end
+    if condition~='either'and condition~='time'and condition~='full'then return false end
+    return condition~='time'and growth>=1 or condition~='full'and age~=nil and age>=7200
+end
+local function selection(config)
+    local value={}
+    for k,v in pairs(config)do value[k]=v end
+    return value
+end
+local function sameSelection(a,b)
+    return type(a)=='table'and a.enabled and a.nectar==b.nectar and a.planter==b.planter and a.field==b.field and a.harvest==b.harvest
+end
+function Nectar.new(ctx,fields,travel,hive)
+    local self={nextCheck=os.clock()+8,status='Disabled',path='vichop_nectar_'..ctx.player.UserId..'.json'}
+    self.saved=ctx:readJson(self.path)or ctx:readJson(self.path..'.tmp')or {}
+    local rs=ctx.services.ReplicatedStorage
+    local localPlanters,types,cache
+    function self:read()
+        if not localPlanters then
+            local p=rs:FindFirstChild('LocalPlanters');local t=rs:FindFirstChild('PlanterTypes');local c=rs:FindFirstChild('ClientStatCache')
+            if not p or not t or not c then return nil,'Waiting for planter data' end
+            local ok,a,b,d=pcall(function()return require(p),require(t),require(c)end)
+            if not ok then return nil,'Waiting for planter modules'end
+            localPlanters,types,cache=a,b,d
+        end
+        if not debug or type(debug.getupvalue)~='function'then return nil,'Executor planter inspection unavailable'end
+        local ok,plans,second=pcall(debug.getupvalue,localPlanters.CheckForNearbyHarvestablePlanters,1)
+        if type(plans)~='table'and type(second)=='table'then plans=second end
+        if not ok or type(plans)~='table'then return nil,'Planter data unavailable'end
+        local owned={}
+        for _,p in pairs(plans)do if type(p)=='table'and p.IsMine and p.Active and not p.Collected then owned[#owned+1]=p end end
+        return owned
+    end
+    function self:decision()
+        local config=ctx.config.nectarSaving
+        if type(config)~='table'or config.enabled~=true then self.status='Disabled';return end
+        if not Nectar.validate(config)then self.status='Choose nectar, planter and matching field';return end
+        local plans,err=self:read()
+        if not plans then self.status=err;return end
+        for _,p in ipairs(plans)do
+            if p.Type==config.planter then
+                local zone=fields.at(p.Pos)
+                if not zone or not has(Nectar.fields[config.nectar],zone.Name)then self.status='Selected planter is in another nectar field';return end
+                local previous=self.saved[config.planter]
+                local growth=tonumber(p.GrowthPercent)or 0
+                local def=types.Get(p.Type)
+                if not previous or previous.field~=zone.Name or growth<(tonumber(previous.growth)or 0)-0.02 then
+                    previous={field=zone.Name,plantedAt=os.time()-math.floor(growth*(def and def.MaxGrowth or 7200))}
+                end
+                previous.growth=growth;self.saved[config.planter]=previous;ctx:writeJson(self.path,self.saved)
+                local age=math.max(0,os.time()-(tonumber(previous.plantedAt)or os.time()))
+                self.status=string.format('%s · %.1f%% · %dm',config.nectar,growth*100,math.floor(age/60))
+                if Nectar.due(growth,age,config.harvest or 'either')then return {action='harvest',planter=p,config=selection(config)}end
+                return
+            end
+        end
+        if #plans>=3 then self.status='All three planter slots are occupied';return end
+        local ok,stats=pcall(cache.Get,cache)
+        local count=ok and stats and stats.Eggs and tonumber(stats.Eggs[config.planter..'Planter'])or 0
+        if count<1 then self.status='Selected planter is unavailable';return end
+        return {action='plant',config=selection(config)}
+    end
+    function self:step()
+        if os.clock()<self.nextCheck or ctx.teleporting or ctx.recovering then return false end
+        self.nextCheck=os.clock()+15
+        local job=self:decision()
+        if not job then return false end
+        self.busy=true
+        local ok,result=pcall(function()
+            if not hive.claim(ctx)then self.status='Waiting for a hive';return false end
+            local config=job.config;local zone=workspace.FlowerZones:FindFirstChild(config.field)
+            local destination=job.planter and job.planter.Pos or zone and zone.Position
+            if not destination then self.status='Selected field unavailable';return false end
+            ctx:setStatus('NECTAR_SAVING',(job.action=='plant'and 'Planting 'or 'Harvesting ')..config.planter)
+            if not travel.to(ctx,destination+Vector3.new(0,3,0),12)then self.status='Approach interrupted';return false end
+            if not ctx:alive()or ctx.config.pauseHopping or not sameSelection(ctx.config.nectarSaving,config) then return false end
+            local current=self:read();if not current then return false end
+            local events=rs:FindFirstChild('Events')
+            if job.action=='harvest'then
+                local found
+                for _,p in ipairs(current)do if p.ActorID==job.planter.ActorID and p.Type==config.planter then found=p;break end end
+                if not found then self.status='Planter changed; checking again';return false end
+                local remote=events and events:FindFirstChild('PlanterModelCollect')
+                if not remote then self.status='Harvest remote unavailable';return false end
+                -- Readiness/ownership was verified immediately before this one request.
+                remote:FireServer(found.ActorID)
+                local deadline=os.clock()+6
+                while ctx:alive()and os.clock()<deadline do
+                    local plans=self:read();local present=false
+                    for _,p in ipairs(plans or {})do if p.ActorID==found.ActorID then present=true end end
+                    if not present then
+                        self.saved[config.planter]=nil;ctx:writeJson(self.path,self.saved)
+                        self.harvests=(self.harvests or 0)+1;self.status='Harvest confirmed; collecting drops'
+                        local lootUntil=os.clock()+5
+                        while ctx:alive()and os.clock()<lootUntil do
+                            local root=ctx.player.Character and ctx.player.Character:FindFirstChild('HumanoidRootPart')
+                            local h=ctx.player.Character and ctx.player.Character:FindFirstChildOfClass('Humanoid')
+                            local container=workspace:FindFirstChild('Collectibles');local nearest,dist
+                            if container and root and h then
+                                for _,part in ipairs(container:GetChildren())do
+                                    if part:IsA('BasePart')and (part.Position-destination).Magnitude<22 then
+                                        local d=(part.Position-root.Position).Magnitude
+                                        if not dist or d<dist then nearest,dist=part,d end
+                                    end
+                                end
+                                if nearest then h:MoveTo(nearest.Position)end
+                            end
+                            ctx:wait(0.3)
+                        end
+                        self.nextCheck=os.clock()+1;return true
+                    end
+                    ctx:wait(0.2)
+                end
+                self.status='Harvest not confirmed; retry later';return false
+            end
+            if #current>=3 then self.status='Planter slots filled';return false end
+            for _,p in ipairs(current)do if p.Type==config.planter then return false end end
+            local remote=events and events:FindFirstChild('PlayerActivesCommand')
+            if not remote then self.status='Planting remote unavailable';return false end
+            remote:FireServer({Name=config.planter=='Plenty'and 'The Planter Of Plenty'or config.planter..' Planter'})
+            local deadline=os.clock()+6
+            while ctx:alive()and os.clock()<deadline do
+                for _,p in ipairs(self:read()or {})do
+                    if p.Type==config.planter then
+                        self.saved[config.planter]={field=config.field,plantedAt=os.time(),growth=p.GrowthPercent}
+                        ctx:writeJson(self.path,self.saved);self.status='Planting confirmed';self.plants=(self.plants or 0)+1;return true
+                    end
+                end
+                ctx:wait(0.2)
+            end
+            self.status='Planting not confirmed; retry later';return false
+        end)
+        self.busy=false
+        if not ok then self.status='Maintenance failed; retry later';self.lastError=tostring(result):sub(1,160)end
+        return true
+    end
+    ctx.nectar=self
+    return self
+end
+return Nectar
+end)()
+
+modules["shared/options"] = (function()
+local Options = {}
+function Options.new(ctx,hud,nectar,performance)
+    local function new(class,props,parent)
+        local o=Instance.new(class);for k,v in pairs(props)do o[k]=v end;o.Parent=parent;return o
+    end
+    local function button(text,y,parent)
+        return new('TextButton',{Text=text,Position=UDim2.fromOffset(12,y),Size=UDim2.new(1,-24,0,29),BackgroundColor3=Color3.fromRGB(27,40,52),TextColor3=Color3.fromRGB(235,244,248),Font=Enum.Font.Gotham,TextSize=11,BorderSizePixel=0},parent)
+    end
+    local panel=new('Frame',{Name='Settings',AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromOffset(320,418),BackgroundColor3=Color3.fromRGB(13,19,27),Visible=false,ZIndex=20},hud.screen)
+    new('UICorner',{CornerRadius=UDim.new(0,10)},panel)
+    local title=new('TextLabel',{Text='VICHOP · SETTINGS',BackgroundTransparency=1,TextColor3=Color3.fromRGB(235,244,248),Font=Enum.Font.GothamBold,TextSize=14,Position=UDim2.fromOffset(12,8),Size=UDim2.new(1,-24,0,26)},panel)
+    local open=new('TextButton',{Name='SettingsButton',Text='SETTINGS',AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-12,0,8),Size=UDim2.fromOffset(90,27),BackgroundColor3=Color3.fromRGB(27,40,52),TextColor3=Color3.fromRGB(235,244,248),Font=Enum.Font.Gotham,TextSize=10},hud.screen)
+    local rows={}
+    local function bind(name, object, callback)
+        local lastClick=-math.huge
+        local function activate()
+            if os.clock()-lastClick<0.2 then return end
+            lastClick=os.clock();callback()
+        end
+        ctx:connect('options:'..name,object.Activated,activate)
+        ctx:connect('options:mouse:'..name,object.MouseButton1Click,activate)
+    end
+    local function save()ctx:saveConfig()end
+    local function cycle(values,value)
+        local at=1;for i,v in ipairs(values)do if v==value then at=i%#values+1;break end end;return values[at]
+    end
+    local function redraw()
+        local c=ctx.config.nectarSaving
+        rows.mode.Text='Combat: '..(ctx.config.killMode=='walk'and 'Walk in field'or 'Fly above')
+        rows.nectar.Text='Nectar saving: '..(c.enabled and 'ON'or 'OFF')
+        rows.type.Text='Nectar: '..c.nectar
+        rows.planter.Text='Planter: '..c.planter
+        rows.field.Text='Field: '..c.field
+        rows.harvest.Text='Harvest: '..(({either='2 hours OR 100%',time='Every 2 hours',full='At 100%'})[c.harvest]or '2 hours OR 100%')
+        rows.quality.Text='AFK low quality: '..(ctx.config.lowQuality~=false and 'ON'or 'OFF')
+        rows.pause.Text='Fleet: '..(ctx.config.pauseHopping and 'PAUSED'or 'RUNNING')
+        rows.status.Text=ctx.nectar and ctx.nectar.status or 'Ready'
+    end
+    local function row(name,y,callback)
+        rows[name]=button('',y,panel);rows[name].Name=name;bind(name,rows[name],function()callback();save();redraw()end)
+    end
+    row('mode',42,function()ctx.config.killMode=ctx.config.killMode=='walk'and 'fly'or 'walk'end)
+    row('nectar',76,function()local c=ctx.config.nectarSaving;c.enabled=not c.enabled;if ctx.nectar then ctx.nectar.nextCheck=0 end end)
+    row('type',110,function()local c=ctx.config.nectarSaving;c.nectar=cycle(nectar.names,c.nectar);c.field=nectar.fields[c.nectar][1]end)
+    row('planter',144,function()local c=ctx.config.nectarSaving;c.planter=cycle(nectar.planters,c.planter)end)
+    row('field',178,function()local c=ctx.config.nectarSaving;c.field=cycle(nectar.fields[c.nectar],c.field)end)
+    row('harvest',212,function()local c=ctx.config.nectarSaving;c.harvest=cycle({'either','time','full'},c.harvest)end)
+    row('quality',246,function()ctx.config.lowQuality=not(ctx.config.lowQuality~=false);performance:apply(ctx.config.lowQuality)end)
+    row('pause',280,function()ctx.config.pauseHopping=not ctx.config.pauseHopping end)
+    rows.status=new('TextLabel',{Text='',BackgroundTransparency=1,TextColor3=Color3.fromRGB(145,175,185),Font=Enum.Font.Gotham,TextSize=10,Position=UDim2.fromOffset(12,316),Size=UDim2.new(1,-24,0,24),TextWrapped=true},panel)
+    new('TextLabel',{Text='Dark flame conversion requires Dark Scythe.',BackgroundTransparency=1,TextColor3=Color3.fromRGB(145,175,185),Font=Enum.Font.Gotham,TextSize=10,Position=UDim2.fromOffset(12,346),Size=UDim2.new(1,-24,0,22)},panel)
+    local close=button('Save & close',379,panel)
+    bind('close',close,function()panel.Visible=false end)
+    bind('open',open,function()redraw();panel.Visible=not panel.Visible end)
+    redraw();ctx.options={panel=panel,rows=rows,refresh=redraw}
+    return ctx.options
+end
+return Options
+end)()
+
+modules["shared/performance"] = (function()
+-- Visual-only AFK preset: retain gameplay objects and do bounded initialization.
+local Performance = {}
+function Performance.new(ctx)
+    local self = {enabled = false, originals = setmetatable({}, {__mode = "k"}), count = 0}
+    local function set(object, property, value)
+        local ok, previous = pcall(function() return object[property] end)
+        if not ok or previous == value then return end
+        local saved = self.originals[object]
+        if not saved then saved = {}; self.originals[object] = saved end
+        if saved[property] == nil then saved[property] = previous end
+        pcall(function() object[property] = value end)
+        self.count = self.count + 1
+    end
+    local function visual(object)
+        if not self.enabled or not object.Parent then return end
+        if object:IsA("BasePart") then
+            set(object, "CastShadow", false)
+            set(object, "Material", Enum.Material.Plastic)
+            set(object, "Reflectance", 0)
+            local branch = object
+            while branch and branch.Parent ~= workspace do branch = branch.Parent end
+            if branch and (branch.Name == "Bees" or branch.Name == "Flowers" or branch.Name == "Decorations") then
+                set(object, "LocalTransparencyModifier", 1)
+            end
+        elseif object:IsA("ParticleEmitter") or object:IsA("Trail") or object:IsA("Beam")
+            or object:IsA("Smoke") or object:IsA("Fire") or object:IsA("Sparkles") then
+            set(object, "Enabled", false)
+        elseif object:IsA("PostEffect") then set(object, "Enabled", false)
+        elseif object:IsA("Sound") then set(object, "Volume", 0)
+        elseif object:IsA("Decal") or object:IsA("Texture") then
+            -- Token icons and ability/planter visuals remain discoverable.
+            local parent = object
+            local protected = false
+            while parent and parent ~= workspace do
+                if parent.Name == "Collectibles" or parent.Name == "Particles" or parent.Name == "Planters" then protected = true; break end
+                parent = parent.Parent
+            end
+            if not protected then set(object, "Transparency", 1) end
+        end
+    end
+    function self:apply(enabled)
+        self.enabled = enabled == true
+        ctx:cancel("performance:initial")
+        ctx:disconnect("performance:added"); ctx:disconnect("performance:lighting")
+        if not self.enabled then
+            for object, props in pairs(self.originals) do
+                for property, value in pairs(props) do pcall(function() object[property] = value end) end
+            end
+            self.originals = setmetatable({}, {__mode = "k"})
+            if self.oldFps and type(setfpscap) == "function" then pcall(setfpscap, self.oldFps); self.oldFps = nil end
+            return
+        end
+        local lighting = game:GetService("Lighting")
+        set(lighting, "GlobalShadows", false); set(lighting, "FogEnd", 100000)
+        local terrain = workspace:FindFirstChildOfClass("Terrain")
+        if terrain then
+            set(terrain, "WaterWaveSize", 0); set(terrain, "WaterWaveSpeed", 0); set(terrain, "WaterReflectance", 0)
+        end
+        pcall(function() set(settings().Rendering, "QualityLevel", Enum.QualityLevel.Level01) end)
+        pcall(function() set(UserSettings():GetService("UserGameSettings"), "SavedQualityLevel", Enum.SavedQualitySetting.QualityLevel1) end)
+        local fps = tonumber(ctx.config.fpsLimit) or 30
+        if type(setfpscap) == "function" then
+            if not self.oldFps and type(getfpscap) == "function" then local ok,v=pcall(getfpscap); if ok then self.oldFps=v end end
+            pcall(setfpscap, math.clamp(fps, 15, 60))
+        end
+        ctx:connect("performance:added", workspace.DescendantAdded, visual)
+        ctx:connect("performance:lighting", lighting.ChildAdded, visual)
+        ctx:spawn("performance:initial", function(token)
+            local candidates = workspace:QueryDescendants("BasePart, Decal, Texture, ParticleEmitter, Trail, Beam, Smoke, Fire, Sparkles, Sound")
+            for i, object in ipairs(candidates) do
+                if not token.alive() or not self.enabled then return end
+                visual(object)
+                if i % 160 == 0 then ctx:wait(0.03) end
+            end
+            for _, object in ipairs(lighting:GetChildren()) do visual(object) end
+            ctx.performanceReady = true
+        end)
+    end
+    ctx:addCleanup(function()
+        self:apply(false)
+        if self.oldFps and type(setfpscap) == "function" then pcall(setfpscap,self.oldFps) end
+    end)
+    self:apply(ctx.config.lowQuality ~= false)
+    ctx.performance = self
+    return self
+end
+return Performance
+end)()
+
 modules["shared/rewards"] = (function()
 -- Inventory may replicate just before the matching death signal. Keep a short
 -- pre-increase candidate, then freeze once the caller confirms the target death.
@@ -991,11 +1329,228 @@ end
 return Rewards
 end)()
 
+modules["shared/travel"] = (function()
+-- One bounded approach owner; restore character physics on success, stop or error.
+local Travel = {}
+function Travel.to(ctx, destination, timeout)
+    if ctx.travelBusy then return false end
+    ctx.travelBusy = true
+    local record
+    local function restore()
+        if not record or record.restored then return end
+        record.restored = true
+        if record.tween then pcall(record.tween.Cancel,record.tween);pcall(record.tween.Destroy,record.tween) end
+        for part,value in pairs(record.collisions)do if part.Parent then part.CanCollide=value end end
+        if record.root.Parent then record.root.Anchored=record.anchored end
+        if record.humanoid.Parent then record.humanoid.AutoRotate=record.rotate end
+    end
+    if not ctx._travelCleanup then
+        ctx._travelCleanup=true;ctx:addCleanup(function() if ctx._travelRestore then ctx._travelRestore() end end)
+    end
+    ctx._travelRestore=restore
+    local ok,result=pcall(function()
+        local model=ctx.player.Character
+        local h=model and model:FindFirstChildOfClass("Humanoid")
+        local root=model and model:FindFirstChild("HumanoidRootPart")
+        if not root or not h or h.Health<=0 then return false end
+        if (root.Position-destination).Magnitude<6 then return true end
+        record={root=root,humanoid=h,anchored=root.Anchored,rotate=h.AutoRotate,collisions={}}
+        for _,part in ipairs(model:QueryDescendants("BasePart"))do record.collisions[part]=part.CanCollide;part.CanCollide=false end
+        h.AutoRotate=false;root.Anchored=true
+        local duration=math.clamp((root.Position-destination).Magnitude/85,0.1,timeout or 12)
+        record.tween=ctx.services.TweenService:Create(root,TweenInfo.new(duration,Enum.EasingStyle.Linear),{CFrame=CFrame.new(destination)})
+        record.tween:Play()
+        local deadline=os.clock()+duration+0.5
+        while ctx:alive() and ctx.player.Character==model and h.Health>0 and os.clock()<deadline do
+            if (root.Position-destination).Magnitude<4 then return true end
+            ctx:wait(0.05)
+        end
+        return false
+    end)
+    restore();ctx._travelRestore=nil;ctx.travelBusy=false
+    return ok and result==true
+end
+return Travel
+end)()
+
+modules["shared/walking"] = (function()
+-- Walking combat observes ordinary collectible/FX events without hooking game code.
+local Walking = {}
+local ICONS = {['2319083910']='impale',['1442700745']='rage',['4528208186']='flame'}
+function Walking.kind(icon)
+    return type(icon)=='string' and ICONS[icon:match('%d+')] or nil
+end
+function Walking.new(ctx,fields,travel)
+    local self={tokens={},flames={},ignored={},nextScan=0,nextMove=0,nextDig=0,pathAt=0,waypoints=nil,steps=0}
+    local rs=ctx.services.ReplicatedStorage
+    local events=rs:FindFirstChild('Events')
+    local function token(part)
+        if not part:IsA('BasePart') then return end
+        local decal=part:FindFirstChild('FrontDecal')or part:FindFirstChildWhichIsA('Decal')
+        local kind=Walking.kind(decal and decal.Texture)
+        if kind then self.tokens[part]={kind=kind,at=os.clock()} end
+    end
+    local folder=workspace:FindFirstChild('Collectibles')
+    if folder then
+        for _,part in ipairs(folder:GetChildren())do token(part)end
+        ctx:connect('walking:tokens',folder.ChildAdded,function(part)
+            -- The icon may arrive a frame later. The periodic bounded scan retries it.
+            token(part)
+        end)
+        ctx:connect('walking:removed',folder.ChildRemoved,function(part)self.tokens[part]=nil;self.ignored[part]=nil end)
+    end
+    local fx=events and events:FindFirstChild('LocalFX')
+    if fx then ctx:connect('walking:flames',fx.OnClientEvent,function(name,data)
+        if name~='LocalFlames'or type(data)~='table'or data.A~='N'or data.PID~=ctx.player.UserId or typeof(data.P)~='Vector3' then return end
+        if not self.flames[data.P]then
+            local count=0
+            for key,v in pairs(self.flames)do if v.expires<=os.clock()then self.flames[key]=nil else count=count+1 end end
+            if count>=128 then return end
+        end
+        self.flames[data.P]={position=data.P,dark=data.D==true,expires=os.clock()+math.min(tonumber(data.T)or 8,12)}
+    end)end
+    function self:stop()
+        self.zone=nil;self.waypoints=nil;self.goal=nil;ctx:cancel('walking:path')
+        local m=self.character;local h=m and m:FindFirstChildOfClass('Humanoid');local r=m and m:FindFirstChild('HumanoidRootPart')
+        if h then if self.rotate~=nil then h.AutoRotate=self.rotate end;if r then h:MoveTo(r.Position)end end
+        self.rotate=nil;self.character=nil
+    end
+    function self:dig(model)
+        if os.clock()<self.nextDig then return end
+        self.nextDig=os.clock()+0.65
+        local tool=model:FindFirstChildOfClass('Tool')
+        if tool then pcall(tool.Activate,tool)
+        else
+            local remote=events and events:FindFirstChild('ToolCollect')
+            if remote then pcall(remote.FireServer,remote)end
+        end
+    end
+    local function dangerous(position,hazards)
+        local n=0
+        for part,at in pairs(hazards or {})do
+            if part.Parent and os.clock()-at<5 then
+                n=n+1
+                local delta=Vector2.new(position.X-part.Position.X,position.Z-part.Position.Z)
+                local radius=math.max(6,math.min(14,math.max(part.Size.X,part.Size.Z)/2+3))
+                if delta.Magnitude<radius then return true end
+                if n>=64 then break end
+            end
+        end
+        return false
+    end
+    function self:step(target,hazards)
+        local model=ctx.player.Character;local h=model and model:FindFirstChildOfClass('Humanoid');local root=model and model:FindFirstChild('HumanoidRootPart')
+        if not h or h.Health<=0 or not root then self:stop();return false end
+        local zone=fields.at(target)
+        if not zone then ctx.combatDetail='Waiting for target field';return false end
+        if self.character~=model then self:stop();self.character=model;self.rotate=h.AutoRotate end
+        if self.zone~=zone or not fields.contains(zone,root.Position) then
+            self.zone=zone;self.waypoints=nil
+            if not fields.contains(zone,root.Position) then
+                ctx:setStatus('APPROACHING_FIELD',zone.Name)
+                if not travel.to(ctx,fields.clamp(zone,target,10),12)then return false end
+            end
+        end
+        if os.clock()>=self.nextScan then
+            self.nextScan=os.clock()+1
+            local container=workspace:FindFirstChild('Collectibles')
+            if container then local scanned=0;for _,part in ipairs(container:GetChildren())do token(part);scanned=scanned+1;if scanned>=500 then break end end end
+        end
+        local face,nearest
+        self.flameCount=0
+        for key,flame in pairs(self.flames)do
+            if flame.expires<=os.clock()then self.flames[key]=nil
+            else
+                self.flameCount=self.flameCount+1
+                local d=(root.Position-flame.position).Magnitude
+                if not flame.dark and d>3 and d<30 and fields.contains(zone,flame.position)and(not nearest or d<nearest)then face,nearest=flame.position,d end
+            end
+        end
+        if face then
+            h.AutoRotate=false
+            local look=Vector3.new(face.X,root.Position.Y,face.Z)
+            if (look-root.Position).Magnitude>0.2 then root.CFrame=CFrame.lookAt(root.Position,look)end
+            ctx.combatDetail='Walking · facing flame and digging'
+        else h.AutoRotate=true;ctx.combatDetail='Walking · combat tokens'end
+        self:dig(model)
+        if os.clock()<self.nextMove then return true end
+        self.nextMove=os.clock()+0.35
+        local goal,best,selected
+        for part,data in pairs(self.tokens)do
+            if not part.Parent or os.clock()-data.at>25 then self.tokens[part]=nil;self.ignored[part]=nil
+            elseif fields.contains(zone,part.Position,2)and math.abs(root.Position.Y-part.Position.Y)<10 and not dangerous(part.Position,hazards)
+                and (not self.ignored[part]or self.ignored[part]<os.clock())then
+                local d=(root.Position-part.Position).Magnitude
+                local score=d-(data.kind=='impale'and 55 or data.kind=='rage'and 30 or 15)
+                if not best or score<best then goal,best,selected=part.Position,score,part end
+            end
+        end
+        if selected and (goal-root.Position).Magnitude<4 then self.ignored[selected]=os.clock()+2;self.collectedAttempts=(self.collectedAttempts or 0)+1 end
+        if not goal then
+            local angle=os.clock()*0.45
+            goal=target+Vector3.new(math.cos(angle)*15,0,math.sin(angle)*15)
+        end
+        goal=fields.clamp(zone,goal,5)
+        if dangerous(goal,hazards)or dangerous(root.Position,hazards)then
+            local escape
+            for i=0,7 do
+                local p=fields.clamp(zone,root.Position+Vector3.new(math.cos(i*math.pi/4)*14,0,math.sin(i*math.pi/4)*14),4)
+                if not dangerous(p,hazards)then escape=p;break end
+            end
+            if escape then goal=escape end
+        end
+        if self.lastPosition and (root.Position-self.lastPosition).Magnitude<1 and self.goal and (root.Position-self.goal).Magnitude>7 then self.stuck=(self.stuck or 0)+1 else self.stuck=0 end
+        self.lastPosition=root.Position
+        if self.stuck>=5 then
+            h.Jump=true
+            if selected then self.ignored[selected]=os.clock()+6 end
+            if not ctx.tasks['walking:path']and os.clock()>=self.pathAt then
+                self.pathAt=os.clock()+3
+                local origin,destination=root.Position,goal
+                ctx:spawn('walking:path',function(t)
+                    local path=game:GetService('PathfindingService'):CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true})
+                    local ok=pcall(path.ComputeAsync,path,origin,destination)
+                    if ok and t.alive()and path.Status==Enum.PathStatus.Success then self.waypoints=path:GetWaypoints();self.waypoint=2;self.pathGoal=destination end
+                    path:Destroy()
+                end)
+            end
+            self.stuck=0
+        end
+        if self.waypoints and self.pathGoal and (self.pathGoal-goal).Magnitude>15 then self.waypoints=nil end
+        if self.waypoints then
+            local wp=self.waypoints[self.waypoint]
+            if wp then
+                if (root.Position-wp.Position).Magnitude<4 then self.waypoint=self.waypoint+1 end
+                if wp.Action==Enum.PathWaypointAction.Jump then h.Jump=true end
+                goal=fields.clamp(zone,wp.Position,2)
+            else self.waypoints=nil end
+        end
+        self.goal=goal;h:MoveTo(goal);self.steps=self.steps+1
+        return true
+    end
+    ctx:addCleanup(function()self:stop()end)
+    return self
+end
+return Walking
+end)()
+
 -- Role: killer
 local ctx, startupError = modules["shared/core"].new("killer")
 if not ctx then return startupError end
 local watcher = modules["shared/monsters"].new(ctx)
 local S, player = ctx.services, ctx.player
+ctx.config.killMode = ctx.config.killMode == "walk" and "walk" or "fly"
+if type(ctx.config.nectarSaving) ~= "table" then ctx.config.nectarSaving = {} end
+local nectarConfig = ctx.config.nectarSaving
+nectarConfig.nectar = nectarConfig.nectar or "Comforting"
+nectarConfig.planter = nectarConfig.planter or "Paper"
+nectarConfig.field = nectarConfig.field or "Dandelion Field"
+nectarConfig.harvest = nectarConfig.harvest or "either"
+local performance = modules["shared/performance"].new(ctx)
+local fields, travel = modules["shared/fields"], modules["shared/travel"]
+local walking = modules["shared/walking"].new(ctx, fields, travel)
+local nectar = modules["shared/nectar"].new(ctx, fields, travel, modules["shared/hive"])
+ctx.walking = walking
 local resume = ctx:resume()
 local stats = ctx:readJson("vichop_stats.json") or ctx:readJson("vichop_stats.json.tmp") or {}
 for _, key in ipairs({"totalKills", "totalStingers", "sessionKills", "sessionStingers"}) do
@@ -1011,6 +1566,7 @@ stats.sessionId = stats.sessionId or ctx:id()
 stats.countedEvents = type(stats.countedEvents) == "table" and stats.countedEvents or {}
 ctx.stats, ctx.currentClaim, ctx.pendingOutcome = stats, resume.claim, resume.pendingOutcome
 local hud = modules["shared/hud"].new(ctx, stats)
+modules["shared/options"].new(ctx, hud, modules["shared/nectar"], performance)
 local function saveStats()
     stats.updatedAt = os.time()
     return ctx:writeJson("vichop_stats.json", stats)
@@ -1149,6 +1705,7 @@ local function bindHazards()
     end
 end
 local function endFight()
+    walking:stop()
     stopMovement()
     for _, name in ipairs({"combat:dead", "combat:health", "combat:hazards"}) do ctx:disconnect(name) end
     hazards = {}
@@ -1235,6 +1792,8 @@ local function finishOutcome(outcome)
     return false
 end
 local function hunt(claim)
+    local arrivalDeadline = os.clock() + 15
+    while ctx:alive() and not game:IsLoaded() and os.clock() < arrivalDeadline do ctx:wait(0.1) end
     if not claimHive() then
         if ctx:alive() and not ctx.recovering then
             return finishOutcome({requestId = ctx:id(), eventId = claim.eventId, token = claim.token,
@@ -1267,27 +1826,36 @@ local function hunt(claim)
     bindHazards()
     deadline = os.clock() + 600
     ctx:setStatus("FIGHTING", "Vicious Bee" .. (level and (" · Lv " .. level) or ""))
-    while ctx:alive() and os.clock() < deadline and not ctx.claimLost and not ctx.recovering do
+    while ctx:alive() and os.clock() < deadline and not ctx.claimLost and not ctx.recovering and not ctx.config.pauseHopping do
         if confirmed or humanoid.Health <= 0 then confirmDeath(); break end
         if not model.Parent then
             vanishedAt = vanishedAt or os.clock()
             reward:observe(stingers())
             if reward:positiveRecent() then confirmDeath(); break end
             stopMovement()
+            walking:stop()
             if os.clock() - vanishedAt > 1.5 then outcome.reason = "target_disappeared_without_confirmation"; break end
         else
             vanishedAt = nil
-            local move = startMovement()
             local target = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
-            if move and target then
-                ctx:setStatus("FIGHTING", "Vicious Bee" .. (level and (" · Lv " .. level) or ""))
-                if player.Character ~= lastCharacter then respawns = respawns + 1; lastCharacter = player.Character end
-                move.position.Position = safePosition(target.Position, move.root.Position)
-                local flat = Vector3.new(target.Position.X, move.root.Position.Y, target.Position.Z)
-                if (flat - move.root.Position).Magnitude > 0.2 then move.orientation.CFrame = CFrame.lookAt(move.root.Position, flat) end
-            else
+            if ctx.config.killMode == "walk" and target then
                 stopMovement()
-                ctx:setStatus("RESPAWNING", "Claim preserved")
+                walking:step(target.Position, hazards)
+                ctx:setStatus("FIGHTING", (ctx.combatDetail or "Walking") .. " · Lv " .. tostring(level or "?"))
+                if player.Character ~= lastCharacter then respawns = respawns + 1; lastCharacter = player.Character end
+            else
+                walking:stop()
+                local move = startMovement()
+                if move and target then
+                    ctx:setStatus("FIGHTING", "Vicious Bee" .. (level and (" · Lv " .. level) or ""))
+                    if player.Character ~= lastCharacter then respawns = respawns + 1; lastCharacter = player.Character end
+                    move.position.Position = safePosition(target.Position, move.root.Position)
+                    local flat = Vector3.new(target.Position.X, move.root.Position.Y, target.Position.Z)
+                    if (flat - move.root.Position).Magnitude > 0.2 then move.orientation.CFrame = CFrame.lookAt(move.root.Position, flat) end
+                else
+                    stopMovement()
+                    ctx:setStatus("RESPAWNING", "Claim preserved")
+                end
             end
             if os.clock() >= nextSample then
                 reward:observe(stingers())
@@ -1298,7 +1866,7 @@ local function hunt(claim)
     end
     endFight()
     if not ctx:alive() then return false end
-    if ctx.recovering then return false end
+    if ctx.recovering or ctx.config.pauseHopping then return false end
     if ctx.claimLost then outcome.reason = "claim_lost"
     elseif not confirmed and os.clock() >= deadline then outcome.reason = "hunt_timeout" end
     if confirmed and not ctx.claimLost then
@@ -1358,6 +1926,7 @@ ctx:spawn("lease", function(token)
     end
 end)
 local function controllerStep()
+        if ctx.config.pauseHopping then ctx:setStatus("PAUSED", "Fleet paused · settings available"); ctx:wait(0.5); return end
         if ctx.recovering then ctx:wait(0.5); return end
         local claim = ctx.currentClaim
         if claim then
@@ -1393,6 +1962,7 @@ local function controllerStep()
                 ctx:wait(2)
             end
         else
+            if nectar:step() then return end
             ctx:setStatus("SEARCHING", "Waiting for a live target")
             local result = ctx:rpc("claim", {requestId = ctx:id()}, 2)
             if result and result.ok and result.jobId then

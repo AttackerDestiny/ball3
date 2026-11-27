@@ -2,6 +2,18 @@ local ctx, startupError = modules["shared/core"].new("killer")
 if not ctx then return startupError end
 local watcher = modules["shared/monsters"].new(ctx)
 local S, player = ctx.services, ctx.player
+ctx.config.killMode = ctx.config.killMode == "walk" and "walk" or "fly"
+if type(ctx.config.nectarSaving) ~= "table" then ctx.config.nectarSaving = {} end
+local nectarConfig = ctx.config.nectarSaving
+nectarConfig.nectar = nectarConfig.nectar or "Comforting"
+nectarConfig.planter = nectarConfig.planter or "Paper"
+nectarConfig.field = nectarConfig.field or "Dandelion Field"
+nectarConfig.harvest = nectarConfig.harvest or "either"
+local performance = modules["shared/performance"].new(ctx)
+local fields, travel = modules["shared/fields"], modules["shared/travel"]
+local walking = modules["shared/walking"].new(ctx, fields, travel)
+local nectar = modules["shared/nectar"].new(ctx, fields, travel, modules["shared/hive"])
+ctx.walking = walking
 local resume = ctx:resume()
 local stats = ctx:readJson("vichop_stats.json") or ctx:readJson("vichop_stats.json.tmp") or {}
 for _, key in ipairs({"totalKills", "totalStingers", "sessionKills", "sessionStingers"}) do
@@ -17,6 +29,7 @@ stats.sessionId = stats.sessionId or ctx:id()
 stats.countedEvents = type(stats.countedEvents) == "table" and stats.countedEvents or {}
 ctx.stats, ctx.currentClaim, ctx.pendingOutcome = stats, resume.claim, resume.pendingOutcome
 local hud = modules["shared/hud"].new(ctx, stats)
+modules["shared/options"].new(ctx, hud, modules["shared/nectar"], performance)
 local function saveStats()
     stats.updatedAt = os.time()
     return ctx:writeJson("vichop_stats.json", stats)
@@ -155,6 +168,7 @@ local function bindHazards()
     end
 end
 local function endFight()
+    walking:stop()
     stopMovement()
     for _, name in ipairs({"combat:dead", "combat:health", "combat:hazards"}) do ctx:disconnect(name) end
     hazards = {}
@@ -241,6 +255,8 @@ local function finishOutcome(outcome)
     return false
 end
 local function hunt(claim)
+    local arrivalDeadline = os.clock() + 15
+    while ctx:alive() and not game:IsLoaded() and os.clock() < arrivalDeadline do ctx:wait(0.1) end
     if not claimHive() then
         if ctx:alive() and not ctx.recovering then
             return finishOutcome({requestId = ctx:id(), eventId = claim.eventId, token = claim.token,
@@ -273,27 +289,36 @@ local function hunt(claim)
     bindHazards()
     deadline = os.clock() + 600
     ctx:setStatus("FIGHTING", "Vicious Bee" .. (level and (" · Lv " .. level) or ""))
-    while ctx:alive() and os.clock() < deadline and not ctx.claimLost and not ctx.recovering do
+    while ctx:alive() and os.clock() < deadline and not ctx.claimLost and not ctx.recovering and not ctx.config.pauseHopping do
         if confirmed or humanoid.Health <= 0 then confirmDeath(); break end
         if not model.Parent then
             vanishedAt = vanishedAt or os.clock()
             reward:observe(stingers())
             if reward:positiveRecent() then confirmDeath(); break end
             stopMovement()
+            walking:stop()
             if os.clock() - vanishedAt > 1.5 then outcome.reason = "target_disappeared_without_confirmation"; break end
         else
             vanishedAt = nil
-            local move = startMovement()
             local target = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
-            if move and target then
-                ctx:setStatus("FIGHTING", "Vicious Bee" .. (level and (" · Lv " .. level) or ""))
-                if player.Character ~= lastCharacter then respawns = respawns + 1; lastCharacter = player.Character end
-                move.position.Position = safePosition(target.Position, move.root.Position)
-                local flat = Vector3.new(target.Position.X, move.root.Position.Y, target.Position.Z)
-                if (flat - move.root.Position).Magnitude > 0.2 then move.orientation.CFrame = CFrame.lookAt(move.root.Position, flat) end
-            else
+            if ctx.config.killMode == "walk" and target then
                 stopMovement()
-                ctx:setStatus("RESPAWNING", "Claim preserved")
+                walking:step(target.Position, hazards)
+                ctx:setStatus("FIGHTING", (ctx.combatDetail or "Walking") .. " · Lv " .. tostring(level or "?"))
+                if player.Character ~= lastCharacter then respawns = respawns + 1; lastCharacter = player.Character end
+            else
+                walking:stop()
+                local move = startMovement()
+                if move and target then
+                    ctx:setStatus("FIGHTING", "Vicious Bee" .. (level and (" · Lv " .. level) or ""))
+                    if player.Character ~= lastCharacter then respawns = respawns + 1; lastCharacter = player.Character end
+                    move.position.Position = safePosition(target.Position, move.root.Position)
+                    local flat = Vector3.new(target.Position.X, move.root.Position.Y, target.Position.Z)
+                    if (flat - move.root.Position).Magnitude > 0.2 then move.orientation.CFrame = CFrame.lookAt(move.root.Position, flat) end
+                else
+                    stopMovement()
+                    ctx:setStatus("RESPAWNING", "Claim preserved")
+                end
             end
             if os.clock() >= nextSample then
                 reward:observe(stingers())
@@ -304,7 +329,7 @@ local function hunt(claim)
     end
     endFight()
     if not ctx:alive() then return false end
-    if ctx.recovering then return false end
+    if ctx.recovering or ctx.config.pauseHopping then return false end
     if ctx.claimLost then outcome.reason = "claim_lost"
     elseif not confirmed and os.clock() >= deadline then outcome.reason = "hunt_timeout" end
     if confirmed and not ctx.claimLost then
@@ -364,6 +389,7 @@ ctx:spawn("lease", function(token)
     end
 end)
 local function controllerStep()
+        if ctx.config.pauseHopping then ctx:setStatus("PAUSED", "Fleet paused · settings available"); ctx:wait(0.5); return end
         if ctx.recovering then ctx:wait(0.5); return end
         local claim = ctx.currentClaim
         if claim then
@@ -399,6 +425,7 @@ local function controllerStep()
                 ctx:wait(2)
             end
         else
+            if nectar:step() then return end
             ctx:setStatus("SEARCHING", "Waiting for a live target")
             local result = ctx:rpc("claim", {requestId = ctx:id()}, 2)
             if result and result.ok and result.jobId then

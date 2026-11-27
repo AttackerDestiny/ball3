@@ -156,6 +156,7 @@ function Core.new(role)
     end
     ctx.shutdown = function(reason) ctx:stop(reason) end
     function ctx:readJson(path) return readJson(services.HttpService, path) end
+    function ctx:saveConfig() return self:writeJson(configPath, self.config) end
     function ctx:writeJson(path, value)
         if type(writefile) ~= "function" then return false end
         local encodedOk, encoded = pcall(services.HttpService.JSONEncode, services.HttpService, value)

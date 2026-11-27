@@ -7,6 +7,16 @@ getgenv().VICHOP_CONFIG = {
     key = "YOUR_SUPABASE_PUBLISHABLE_KEY",
     token = "THIS_CLOUDPHONES_PRIVATE_DEVICE_TOKEN",
     role = "searcher", -- use "killer" with the killer script and token
+    killMode = "fly", -- killer: "fly" or "walk"; change in SETTINGS
+    lowQuality = true, -- visual-only AFK preset; restores on stop
+    fpsLimit = 30,
+    nectarSaving = {
+        enabled = false, -- enable after choosing a planter you want managed
+        nectar = "Comforting",
+        planter = "Paper",
+        field = "Dandelion Field",
+        harvest = "either", -- "time" (2h), "full" (100%), or "either"
+    },
     scanSeconds = 1.0,
     minimumHopSeconds = 4, -- searcher arrival settling interval; clamped to 4..30
     pollSeconds = 1,

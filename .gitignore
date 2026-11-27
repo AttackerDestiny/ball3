@@ -20,3 +20,6 @@ coverage.out
 trace.json
 __pycache__/
 *.pyc
+
+**/vichop_nectar_*.json
+**/vichop_nectar_*.json.tmp

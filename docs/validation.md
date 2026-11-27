@@ -75,3 +75,7 @@ Supabase Free retains finite bandwidth, storage and shared compute. The backend'
 ## Asia backend cutover
 
 The application backend was migrated to project `wzmtrhfcogpxiekknvjk` in Singapore. Original loader URLs and API compatibility forwarding were verified, with existing device authorization preserved. See [migration notes](asia-migration.md) for snapshot counts, cutover behavior and cloudphone update instructions. Historical observations above refer to the backend active at their recorded time.
+
+## Nectar, walking and AFK preset update
+
+The updated suite passes 104 checks. Twenty new checks cover planter selections/ownership/timing, combat token priority and flame lifecycle, hazard filtering, settings activation/persistence and visual restoration. The role bundles compile. Both Mac clients loaded the preset while stationary with hopping paused; the killer showed the new settings controls and a 30 FPS cap. An eight-second walking pilot moved around Dandelion Field on the ground, and live planter reads left immature planters unharvested. No live Vicious Bee or Dark Scythe was available for the new combat verification. A full two-hour planter lifecycle and Delta Android execution remain unobserved. See [features](features.md) for behavior and validation limits.
