@@ -1,0 +1,83 @@
+# Vichop
+
+Vichop runs a Bee Swarm Simulator searcher and killer from two automatic Lua loaders. Each loader enrolls that account, saves its configuration and role script, starts the role, and sets up continuation after teleports.
+
+The production target is Delta on Android. Live Android behavior has not yet been verified; the connected Mac Opiumware client is a test environment.
+
+## Start the scripts
+
+The owner's two complete, paste-ready lines are saved locally:
+
+| Role | Execute the line from |
+| --- | --- |
+| Killer | [`loaders/killer.lua`](loaders/killer.lua) |
+| Searcher | [`loaders/searcher.lua`](loaders/searcher.lua) |
+
+They have this form; use the actual private URL from the corresponding file:
+
+```lua
+-- Killer
+loadstring(game:HttpGet("YOUR_PRIVATE_KILLER_LOADER_URL?v=" .. os.time()))()
+```
+
+```lua
+-- Searcher
+loadstring(game:HttpGet("YOUR_PRIVATE_SEARCHER_LOADER_URL?v=" .. os.time()))()
+```
+
+Join Bee Swarm Simulator in Delta on each Android phone, then execute the appropriate line. The same searcher line is used on every searcher phone: the installer creates a separate credential for each local account installation. No configuration editing, token provisioning or source-file copying is needed on the phones. The installer detects the executor's HTTPS, file and queue-on-teleport functions and uses them for automatic continuation.
+
+Teleports use the cached local role script without downloading the loader again. Re-execute the same line to install a published update. Healthy duplicate starts are ignored. If the Roblox process crashes, reopen Roblox and execute the line again; Lua cannot restart a process that has exited.
+
+Keep the owner URLs private. Their downloaded installers contain a revocable role enrollment key, the project URL and publishable key. They contain no Supabase administrator key or account credential. Generated private loaders and links stay under ignored `.local/loaders/`; public support bundles contain no credentials.
+
+## Behavior
+
+Searchers prepare their next exact server while looking for a living Vicious Bee. An empty scan needs no departure request. A confirmed target is published and its departure acknowledged before the searcher leaves. The killer claims a ready target, joins its exact server, confirms the death and settles the stinger reward before recording the result. Database leases prevent two phones from claiming the same destination or target.
+
+- One elected searcher fetches Roblox public-server pages. Phones share the candidate cache, cursor and Roblox rate-limit cooldown.
+- Searchers prefetch destinations and scan as monster data arrives. The default observation window is one second, but teleporting waits for `game:IsLoaded()` and at least four seconds since the Lua runtime started. Character and interface replication do not gate searcher hops. `minimumHopSeconds` can increase the settling interval from 4 to 30 seconds.
+- Killer claims stay exclusive during transit and renew during the hunt. Polling uses short HTTPS requests.
+- The native HUD shows role status. Killer totals persist in `vichop_stats.json`; account credentials and resume state stay in the executor workspace.
+- Accepted outcome receipts remain available for 30 days to recover a lost response. Terminal jobs expire after one hour; other request receipts have shorter bounded retention.
+
+Before a teleport, the runtime blocks new HTTP requests and waits up to 12 seconds for its outstanding native requests to finish. If requests remain, it retries preparation without teleporting. This and the searcher settling interval mitigate overlap during native client transitions; they have not established a fix for hangs observed in Mac Opiumware testing. Network requests, available destinations and Roblox teleports determine the full hop cycle time.
+
+Supabase Free has database, compute and monthly egress limits. Measure provider usage with the actual fleet before scaling continuous operation. The [backend proposal](docs/backend-rewrite-plan.md) contains the original comparison and illustrative traffic budgets.
+
+## Source and maintenance
+
+| Path | Purpose |
+| --- | --- |
+| `src/installer.lua` | Automatic enrollment, configuration and local installation |
+| `src/shared/` | Runtime, HTTPS transport, target watcher and HUD |
+| `src/searcher.lua`, `src/killer.lua` | Role controllers |
+| `searcher_support.lua`, `killer_support.lua` | Generated standalone role bundles |
+| `supabase/migrations/` | Coordination API, durable outcomes and automatic enrollment |
+| `tools/publish_loaders.py` | Build and publish the two private owner loaders |
+| `tools/install_opiumware.py` | Install and verify the local Mac test autoexecute helper |
+| `tools/supabase_admin.py` | Backend deployment and optional manual provisioning |
+| `config.example.lua` | Optional manual configuration example |
+| `docs/setup.md` | Loader use, administrative setup and recovery |
+
+Edit `src/`, then build and verify:
+
+```sh
+npm ci
+npm run build
+npm test
+npm run check
+```
+
+Prepare private loaders locally, then publish when ready:
+
+```sh
+python3 tools/publish_loaders.py --project-ref amussoxvzzcefefcddwg
+python3 tools/publish_loaders.py --project-ref amussoxvzzcefefcddwg --publish
+```
+
+Preparing creates `.local/loaders/` and reads project keys through the authenticated Supabase CLI; it does not upload scripts or change the backend. Publishing registers the hashed role enrollment keys, uploads both complete installers to their existing owner URLs, and verifies the uploaded bytes. Editing this checkout alone does not update hosted loaders or an already-running phone.
+
+For Mac Opiumware testing, an operator can run `python3 tools/install_opiumware.py` once to install and verify the local autoexecute dispatcher, then use the same two owner loaders. See [Mac test setup](docs/setup.md#mac-opiumware-test-setup). The Android Delta flow remains a single loader execution.
+
+`npm test` checks backend coordination/enrollment in PGlite and runtime behavior in Lua. Optional PostgreSQL checks exercise actual concurrent database sessions. These checks do not establish a live teleport or kill; recorded live observations are in [validation](docs/validation.md). See [setup](docs/setup.md) for a fresh backend or advanced manual installation.
