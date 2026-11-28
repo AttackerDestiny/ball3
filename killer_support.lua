@@ -18002,7 +18002,7 @@ function Hive.claim(ctx)
         end)
     end
     ctx:setStatus("CLAIMING_HIVE", "Preparing bees")
-    local started, deadline = os.clock(), os.clock() + 18
+    local started, deadline = os.clock(), os.clock() + 22
     checkpoint(ctx,"hive_waiting")
     local debug = {state = "waiting", finished = false, remoteFired = false, owned = false}
     ctx.hiveAttempt = debug
@@ -18050,12 +18050,28 @@ function Hive.claim(ctx)
             humanoid.AutoRotate = true
             pcall(function() humanoid.WalkSpeed = math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100) end)
             local destination = part.Position + Vector3.new(0, 3.25, 0)
-            local untilClock = math.min(deadline, os.clock() + math.clamp(distance / math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100) + 2, 2, 10))
+            local untilClock = math.min(deadline, os.clock() + math.clamp(distance / math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100) + 5, 5, 12))
+            local waypoints,waypoint
+            if game then
+                local pathOk,path=pcall(function()return game:GetService("PathfindingService"):CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true})end)
+                if pathOk then
+                    checkpoint(ctx,"hive_pathfinding")
+                    local computed=pcall(path.ComputeAsync,path,root.Position,destination)
+                    if computed and path.Status==Enum.PathStatus.Success then waypoints=path:GetWaypoints();waypoint=2 end
+                    pcall(path.Destroy,path)
+                end
+            end
             local nextMove = 0
             while ctx:alive() and ctx.player.Character == model and humanoid.Health > 0
                 and os.clock() < untilClock do
                 if os.clock() >= nextMove then
-                    pcall(function() humanoid:MoveTo(destination) end)
+                    local goal=destination
+                    if waypoints and waypoints[waypoint]then
+                        local node=waypoints[waypoint]
+                        if (root.Position-node.Position).Magnitude<5 then waypoint=waypoint+1;node=waypoints[waypoint]end
+                        if node then goal=node.Position;if node.Action==Enum.PathWaypointAction.Jump then humanoid.Jump=true end end
+                    end
+                    pcall(function() humanoid:MoveTo(goal) end)
                     nextMove = os.clock() + 0.25
                 end
                 local close = root.Parent and (root.Position - part.Position).Magnitude <= 8

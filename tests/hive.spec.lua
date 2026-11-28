@@ -199,7 +199,7 @@ test("missing hive data stays bounded and stopping its wait changes no physics",
     local f = fixture({hiveAfter = 100})
     f.run(function()
         assert(not f.module.claim(f.ctx))
-        assert(f.ctx.hiveAttempt.elapsed >= 18 and f.ctx.hiveAttempt.elapsed < 18.2)
+        assert(f.ctx.hiveAttempt.elapsed >= 22 and f.ctx.hiveAttempt.elapsed < 22.2)
         assert(#f.tweens == 0 and f.remoteCalls() == 0)
         restored(f)
     end)
