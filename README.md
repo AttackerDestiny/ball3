@@ -103,3 +103,7 @@ loadstring(game:HttpGet("https://wzmtrhfcogpxiekknvjk.supabase.co/storage/v1/obj
 ```
 
 Choose the role and enter the same room key in `Room & accounts`. Existing role loader URLs remain compatibility aliases.
+
+### Executor-safe hive approach
+
+Hive claiming uses bounded Humanoid movement with no TweenService tween or root anchoring. This avoids the freeze observed in Arceus X during `CLAIMING_HIVE` while retaining ownership verification, collision cleanup and timeout handling. Opiumware remains compatible.

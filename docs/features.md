@@ -25,3 +25,7 @@ The test clients are left paused, with nectar saving OFF. The removed Mac Vichop
 ## Unified room coordination
 
 The application owns one WindUI window and starts no role controller until you apply a room profile. `Main account` and `Searcher` roles share one room key. Main controls minimum/maximum Vicious level, gifted-only filtering, maximum server population and hop delay. Searchers can use Main settings or local overrides, save a find and hold the server for Main, or continue hopping. Backend room membership is normalized and identity-scoped; a device enrolled in one room cannot silently move to another. Room peer presence and target arrival are heartbeat-based. The app is lazy-loaded after the initial loader, and the old compact status dock remains for when the full interface is closed.
+
+## Hive compatibility
+
+The hive approach no longer uses a TweenService callback or anchors the HumanoidRootPart. It calls Humanoid:MoveTo at bounded intervals, waits for arrival, fires the claim request only after the platform/remote are present, and restores the saved WalkSpeed, rotation and collision properties. This is the Arceus X compatibility path; no live Arceus client was available for confirmation in this run.

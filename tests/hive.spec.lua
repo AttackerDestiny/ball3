@@ -36,7 +36,8 @@ local function fixture(options)
     end
     local root = instance("BasePart", {Name = "HumanoidRootPart", Position = vector(0, 0, 0), Anchored = false, CanCollide = true})
     local torso = instance("BasePart", {Name = "Torso", CanCollide = false})
-    local humanoid = instance("Humanoid", {Health = 100, AutoRotate = true})
+    local humanoid = instance("Humanoid", {Health = 100, AutoRotate = true, WalkSpeed = 16})
+    function humanoid:MoveTo(destination) if not options.slow then root.Position = destination end end
     local character = instance("Model", {children = {HumanoidRootPart = root, Humanoid = humanoid, Torso = torso}, DescendantAdded = signal()})
     character.QueryDescendants = function() return {root, torso} end
     local player = {Character = character}
@@ -97,7 +98,7 @@ local function fixture(options)
     local environment = setmetatable({
         workspace = workspace, os = {clock = function() return clock end},
         math = setmetatable({clamp = function(v, lo, hi) return math.max(lo, math.min(hi, v)) end}, {__index = math}),
-        Vector3 = {zero = vector()}, CFrame = {new = frame}, TweenInfo = {new = function(duration) return {Time = duration} end},
+        Vector3 = {zero = vector(), new = vector}, CFrame = {new = frame}, TweenInfo = {new = function(duration) return {Time = duration} end},
         Enum = {EasingStyle = {Linear = "Linear"}, PlaybackState = {Completed = "Completed"}},
     }, {__index = _G})
     local module = assert(loadfile("src/shared/hive.lua", "t", environment))()
@@ -124,28 +125,27 @@ local function restored(f)
     assert(not f.ctx._hiveApproach and not f.ctx._hiveBusy)
 end
 
-test("verified hive claim restores physics and never cancels completed tween", function()
+test("verified hive claim uses safe Humanoid movement and restores physics", function()
     local f = fixture()
     f.run(function()
         assert(f.module.claim(f.ctx))
-        assert(f.remoteCalls() == 1 and #f.tweens == 1)
-        assert(f.tweens[1].cancels == 0 and f.tweens[1].destroys == 1)
+        assert(f.remoteCalls() == 1 and #f.tweens == 0)
         restored(f)
     end)
 end)
 
-test("stopping during approach cancels tween and restores original character properties", function()
-    local f = fixture()
+test("stopping during approach restores original character properties", function()
+    local f = fixture({slow = true})
     f.run(function()
         f.spawn(function()
             f.ctx:wait(0.1)
-            assert(f.root.Anchored and not f.root.CanCollide and not f.humanoid.AutoRotate)
+            assert(not f.root.Anchored and not f.root.CanCollide and f.humanoid.AutoRotate)
             f.ctx:stop()
             restored(f)
         end)
         assert(not f.module.claim(f.ctx))
         restored(f)
-        assert(f.remoteCalls() == 0 and f.tweens[1].cancels == 1 and f.tweens[1].destroys == 1)
+        assert(f.remoteCalls() == 0 and #f.tweens == 0)
     end)
 end)
 
@@ -156,7 +156,7 @@ test("overlapping calls share one approach instead of re-anchoring root", functi
         f.spawn(function() f.ctx:wait(0.05); secondResult = f.module.claim(f.ctx) end)
         assert(f.module.claim(f.ctx))
         f.ctx:wait(0.1)
-        assert(secondResult == true and #f.tweens == 1 and f.remoteCalls() == 1)
+        assert(secondResult == true and #f.tweens == 0 and f.remoteCalls() == 1)
         restored(f)
     end)
 end)

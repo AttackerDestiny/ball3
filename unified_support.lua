@@ -17852,6 +17852,15 @@ modules["shared/hive"] = (function()
 -- Hive approach owns its tween and character changes until verification ends.
 local Hive = {}
 
+local function partsOf(model)
+    local ok, parts = pcall(function() return model:QueryDescendants("BasePart") end)
+    if not ok or type(parts) ~= "table" then
+        ok, parts = pcall(function() return model:GetDescendants() end)
+    end
+    if not ok or type(parts) ~= "table" then return {} end
+    return parts
+end
+
 local function owned(ctx)
     local platforms = workspace:FindFirstChild("HivePlatforms")
     if not platforms then return nil end
@@ -17884,6 +17893,9 @@ local function restore(ctx, record)
         if not record.finished then pcall(record.tween.Cancel, record.tween) end
         pcall(record.tween.Destroy, record.tween)
         record.tween = nil
+    end
+    if record.humanoid and record.walkSpeed ~= nil and record.humanoid.Parent then
+        pcall(function() record.humanoid.WalkSpeed = record.walkSpeed end)
     end
     if record.root.Parent then
         record.root.Anchored = record.anchored
@@ -17966,7 +17978,7 @@ function Hive.claim(ctx)
             if not platform or not remote or not remote:IsA("RemoteEvent") or not ctx:alive()
                 or os.clock() >= deadline or ctx.player.Character ~= model or humanoid.Health <= 0 then break end
             local record = {character = model, root = root, humanoid = humanoid, anchored = root.Anchored,
-                autoRotate = humanoid.AutoRotate, collisions = {}, finished = false}
+                autoRotate = humanoid.AutoRotate, walkSpeed = humanoid.WalkSpeed, collisions = {}, finished = false}
             ctx._hiveApproach = record
             debug.distance, debug.state = math.floor(distance + 0.5), "approaching"
             local function noclip(item)
@@ -17974,23 +17986,26 @@ function Hive.claim(ctx)
                 if record.collisions[item] == nil then record.collisions[item] = item.CanCollide end
                 item.CanCollide = false
             end
-            for _, item in ipairs(model:QueryDescendants("BasePart")) do noclip(item) end
+            for _, item in ipairs(partsOf(model)) do noclip(item) end
             ctx:connect("hive:part", model.DescendantAdded, noclip)
-            humanoid.AutoRotate = false
-            root.AssemblyLinearVelocity, root.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
-            root.Anchored = true
-            local duration = math.clamp(distance / math.clamp(tonumber(ctx.config.hiveSpeed) or 90, 25, 150), 0.1, 3)
-            record.tween = ctx.services.TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear),
-                {CFrame = part.CFrame * CFrame.new(0, 3.25, 0)})
-            ctx:connect("hive:tween", record.tween.Completed, function(state)
-                if state == Enum.PlaybackState.Completed then record.finished = true end
-                debug.playback, debug.finished = tostring(state), record.finished
-            end)
-            record.tween:Play()
-            local untilClock = math.min(deadline, os.clock() + duration + 0.4)
+            -- Arceus X can freeze when TweenService, root anchoring and an
+            -- executor callback overlap. Use ordinary Humanoid movement for
+            -- the hive approach; it yields through the game scheduler.
+            humanoid.AutoRotate = true
+            pcall(function() humanoid.WalkSpeed = math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100) end)
+            local destination = part.Position + Vector3.new(0, 3.25, 0)
+            local untilClock = math.min(deadline, os.clock() + math.clamp(distance / math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100), 0.5, 7))
+            local nextMove = 0
             while ctx:alive() and ctx.player.Character == model and humanoid.Health > 0
-                and not record.finished and os.clock() < untilClock do ctx:wait(0.04) end
-            ctx:disconnect("hive:tween")
+                and os.clock() < untilClock do
+                if os.clock() >= nextMove then
+                    pcall(function() humanoid:MoveTo(destination) end)
+                    nextMove = os.clock() + 0.25
+                end
+                local close = root.Parent and (root.Position - part.Position).Magnitude <= 8
+                if close then record.finished = true; break end
+                ctx:wait(0.08)
+            end
             debug.finished = record.finished
             debug.rootDistance = root.Parent and math.floor((root.Position - part.Position).Magnitude + 0.5) or nil
             if not ctx:alive() then return false end
