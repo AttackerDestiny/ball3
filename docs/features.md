@@ -45,3 +45,5 @@ Live follow-up: a fresh Arceus X hive claim completed in 3.51 seconds, with the 
 The comparison without Android MCP startup also reproduced the recursive startup warning. The next isolation step uses the verified Arceus Autoexec folder instead of its native teleport queue; the phone handler is installed with exact readback verification and a workspace marker. Other executors retain queue fallback. A native process lock still cannot be recovered by Lua itself.
 
 The verified Autoexec comparison made more arrivals but later stalled at a hive pathfinding checkpoint. Arceus hive approach now uses one root-position update before the single verified claim; it skips pathfinding, TweenService, anchoring and collision rewriting. Other executors retain ordinary Humanoid/pathfinding approach. This is an executor-specific mitigation; sustained claim/hop stability remains under test.
+
+A fresh Arceus direct-approach test moved from 59 studs away, fired exactly one remote and verified ownership after 2.67 seconds. MCP remained responsive after settling. Main was resumed for another hop; this single claim result does not establish long-run stability.
