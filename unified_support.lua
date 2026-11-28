@@ -18076,8 +18076,17 @@ function Hive.claim(ctx)
             pcall(function() humanoid.WalkSpeed = math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100) end)
             local destination = part.Position + Vector3.new(0, 3.25, 0)
             local untilClock = math.min(deadline, os.clock() + math.clamp(distance / math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100) + 5, 5, 12))
+            local identify=identifyexecutor or getexecutorname
+            local detected,name=pcall(identify or function()return ''end)
+            local direct=detected and type(name)=='string'and name:lower():find('arceus',1,true)~=nil
+            if direct then
+                checkpoint(ctx,"hive_position_before")
+                root.CFrame=part.CFrame*CFrame.new(0,3.25,0)
+                ctx:wait(.3)
+                checkpoint(ctx,"hive_position_after")
+            end
             local waypoints,waypoint
-            if game then
+            if game and not direct then
                 local pathOk,path=pcall(function()return game:GetService("PathfindingService"):CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true})end)
                 if pathOk then
                     checkpoint(ctx,"hive_pathfinding")

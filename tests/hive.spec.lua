@@ -35,6 +35,10 @@ local function fixture(options)
         return object
     end
     local root = instance("BasePart", {Name = "HumanoidRootPart", Position = vector(0, 0, 0), Anchored = false, CanCollide = true})
+    setmetatable(root,{__newindex=function(t,k,v)
+        if k=="CFrame"then rawset(t,"Position",v.Position)end
+        rawset(t,k,v)
+    end})
     local torso = instance("BasePart", {Name = "Torso", CanCollide = false})
     local humanoid = instance("Humanoid", {Health = 100, AutoRotate = true, WalkSpeed = 16})
     function humanoid:MoveTo(destination) if not options.slow then root.Position = destination end end
@@ -99,6 +103,8 @@ local function fixture(options)
         for _, callback in ipairs(self.cleanup) do callback() end
     end
     local environment = setmetatable({
+        identifyexecutor=options.arceus and function()return "Arceus X"end or nil,
+        game=options.arceus and {GetService=function()error("Arceus must not start pathfinding")end}or nil,
         workspace = workspace, os = {clock = function() return clock end},
         math = setmetatable({clamp = function(v, lo, hi) return math.max(lo, math.min(hi, v)) end}, {__index = math}),
         Vector3 = {zero = vector(), new = vector}, CFrame = {new = frame}, TweenInfo = {new = function(duration) return {Time = duration} end},
@@ -220,6 +226,14 @@ test("slow hive replication receives one claim request and settles before huntin
         assert(f.module.claim(f.ctx));assert(f.remoteCalls()==1)
         assert(f.ctx.hiveAttempt.elapsed>=4.5)
         assert(f.ctx.checkpoints[#f.ctx.checkpoints]=='hive_settled')
+        restored(f)
+    end)
+end)
+test("Arceus uses one direct approach without tween, pathfinding or collision mutation",function()
+    local f=fixture({arceus=true})
+    f.run(function()
+        assert(f.module.claim(f.ctx))
+        assert(f.remoteCalls()==1 and #f.tweens==0 and f.root.Position.X==30)
         restored(f)
     end)
 end)
