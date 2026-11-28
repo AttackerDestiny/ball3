@@ -93,6 +93,14 @@ function Core.new(role)
         self.state, self.detail = state, detail or ""
         if self.onStatus then pcall(self.onStatus, state, self.detail) end
     end
+    function ctx:checkpoint(stage, values)
+        local record={stage=stage,role=role,jobId=self.jobId,at=os.time(),uptime=os.clock()-self.startedAt}
+        for key,value in pairs(values or {})do
+            if type(value)=='number'or type(value)=='boolean'then record[key]=value end
+        end
+        self.lastCheckpoint=record
+        self:writeJson("vichop_checkpoint_"..tostring(player.UserId)..".json",record)
+    end
     function ctx:reportError(name, errorValue)
         local detail = tostring(errorValue)
         -- Retain a useful source/line diagnostic locally, with configured secrets removed.
@@ -303,6 +311,8 @@ function Core.new(role)
         end
         local playerGui = player:FindFirstChildOfClass("PlayerGui")
         if not playerGui or not playerGui:FindFirstChild("ScreenGui") then return false, "interface_loading" end
+        local minimum=math.clamp(tonumber(config.minimumHopSeconds)or 8,8,30)
+        if os.clock()-self.startedAt<minimum then return false,"arrival_settling"end
         return true
     end
     function ctx:teleport(destination, data)
@@ -365,6 +375,7 @@ function Core.new(role)
             fail("continuation_unavailable")
             return false, failure
         end
+        self:checkpoint("teleport_call")
         local ok = pcall(services.TeleportService.TeleportToPlaceInstance, services.TeleportService,
             game.PlaceId, destination, player, nil, context)
         if not ok then fail("teleport_call_failed") end

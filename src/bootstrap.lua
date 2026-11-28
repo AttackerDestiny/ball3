@@ -40,6 +40,7 @@ function Bootstrap.run(settings,modules)
     env.VICHOP_CONFIG=saved
     local ctx=assert(modules['shared/core'].new('app'))
     local app={ctx=ctx,continuation=continuation};env.__VICHOP_APPLICATION=app
+    ctx:checkpoint('application_started')
     app.performance=modules['shared/performance'].new(ctx)
     app.hud=modules['shared/hud'].new(ctx,{})
     ctx:setStatus('SETUP','Choose a room key and account role')

@@ -261,6 +261,7 @@ end
 local function hunt(claim)
     local arrivalDeadline = os.clock() + 15
     while ctx:alive() and not game:IsLoaded() and os.clock() < arrivalDeadline do ctx:wait(0.1) end
+    ctx:checkpoint("hunt_arrived")
     if not claimHive() then
         if ctx:alive() and not ctx.recovering then
             return finishOutcome({requestId = ctx:id(), eventId = claim.eventId, token = claim.token,

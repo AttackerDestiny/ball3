@@ -1,5 +1,8 @@
--- Hive approach owns its tween and character changes until verification ends.
+-- Ordinary hive approach; one claim request followed by replication settling.
 local Hive = {}
+local function checkpoint(ctx,stage,values)
+    if type(ctx.checkpoint)=="function"then ctx:checkpoint(stage,values)end
+end
 
 local function partsOf(model)
     local ok, parts = pcall(function() return model:QueryDescendants("BasePart") end)
@@ -87,6 +90,7 @@ function Hive.claim(ctx)
         ctx.hiveAttempt = {state = "already_owned", owned = true, remoteFired = false}
         return true
     end
+    if ctx.hiveRetryAt and os.clock()<ctx.hiveRetryAt then return false end
     if ctx._hiveApproach then return false end
     ctx._hiveBusy = true
     if not ctx._hiveCleanupInstalled then
@@ -97,7 +101,8 @@ function Hive.claim(ctx)
         end)
     end
     ctx:setStatus("CLAIMING_HIVE", "Preparing bees")
-    local started, deadline = os.clock(), os.clock() + 7
+    local started, deadline = os.clock(), os.clock() + 18
+    checkpoint(ctx,"hive_waiting")
     local debug = {state = "waiting", finished = false, remoteFired = false, owned = false}
     ctx.hiveAttempt = debug
     local ok, result = xpcall(function()
@@ -135,15 +140,16 @@ function Hive.claim(ctx)
                 if record.collisions[item] == nil then record.collisions[item] = item.CanCollide end
                 item.CanCollide = false
             end
-            for _, item in ipairs(partsOf(model)) do noclip(item) end
-            ctx:connect("hive:part", model.DescendantAdded, noclip)
+            -- MoveTo needs normal ground collision; never rewrite a character
+            -- while the game is attaching the hive's bee models.
+            checkpoint(ctx,"hive_approach",{distance=distance})
             -- Arceus X can freeze when TweenService, root anchoring and an
             -- executor callback overlap. Use ordinary Humanoid movement for
             -- the hive approach; it yields through the game scheduler.
             humanoid.AutoRotate = true
             pcall(function() humanoid.WalkSpeed = math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100) end)
             local destination = part.Position + Vector3.new(0, 3.25, 0)
-            local untilClock = math.min(deadline, os.clock() + math.clamp(distance / math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100), 0.5, 7))
+            local untilClock = math.min(deadline, os.clock() + math.clamp(distance / math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100) + 2, 2, 10))
             local nextMove = 0
             while ctx:alive() and ctx.player.Character == model and humanoid.Health > 0
                 and os.clock() < untilClock do
@@ -162,17 +168,28 @@ function Hive.claim(ctx)
                 and debug.rootDistance and debug.rootDistance <= 8 and available(platform, hive) then
                 debug.state = "verifying"
                 local hiveId = hive:FindFirstChild("HiveID")
-                local verifyUntil, nextFire = math.min(deadline, os.clock() + 1.1), 0
-                while hiveId and ctx:alive() and ctx.player.Character == model and os.clock() < verifyUntil do
-                    if owned(ctx) then restore(ctx, record); return true end
-                    if not available(platform, hive) then break end
-                    if os.clock() >= nextFire then
-                        remote:FireServer(hiveId.Value)
-                        debug.remoteFired = true
-                        nextFire = os.clock() + 0.35
+                if hiveId then
+                    -- Restore ordinary physics before asking the server to load
+                    -- bees. One request; a slow response must not trigger a burst.
+                    restore(ctx,record)
+                    checkpoint(ctx,"hive_remote_before")
+                    remote:FireServer(hiveId.Value)
+                    debug.remoteFired=true
+                    checkpoint(ctx,"hive_remote_returned")
+                    local verifyUntil=math.min(deadline,os.clock()+6)
+                    while ctx:alive()and ctx.player.Character==model and os.clock()<verifyUntil do
+                        if owned(ctx)then
+                            checkpoint(ctx,"hive_owned")
+                            ctx:setStatus("LOADING_BEES","Hive claimed · letting bees load")
+                            local settleUntil=math.min(deadline,os.clock()+2)
+                            while ctx:alive()and os.clock()<settleUntil do ctx:wait(.1)end
+                            checkpoint(ctx,"hive_settled")
+                            return ctx:alive()
+                        end
+                        ctx:wait(.15)
                     end
-                    ctx:wait(0.05)
                 end
+                return false
             else
                 debug.state = record.finished and "destination_changed" or "approach_incomplete"
             end
@@ -185,6 +202,7 @@ function Hive.claim(ctx)
     ctx._hiveBusy = false
     debug.elapsed = math.floor((os.clock() - started) * 100) / 100
     debug.owned = ok and result == true
+    if not debug.owned then ctx.hiveRetryAt=os.clock()+15 end
     if debug.owned then debug.state = "owned"
     elseif not ctx:alive() then debug.state = "cancelled"
     elseif not ok then debug.state, debug.error = "error", tostring(result):sub(1, 160)

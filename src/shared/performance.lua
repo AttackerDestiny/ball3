@@ -43,6 +43,7 @@ function Performance.new(ctx)
     function self:apply(enabled)
         self.enabled = enabled == true
         ctx:cancel("performance:initial")
+        ctx:cancel("performance:flush")
         ctx:disconnect("performance:added"); ctx:disconnect("performance:lighting")
         if not self.enabled then
             for object, props in pairs(self.originals) do
@@ -65,7 +66,27 @@ function Performance.new(ctx)
             if not self.oldFps and type(getfpscap) == "function" then local ok,v=pcall(getfpscap); if ok then self.oldFps=v end end
             pcall(setfpscap, math.clamp(fps, 15, 60))
         end
-        ctx:connect("performance:added", workspace.DescendantAdded, visual)
+        local pending={};local flushScheduled=false
+        local added
+        added=function(object)
+            pending[object]=true
+            if flushScheduled then return end
+            flushScheduled=true
+            ctx:spawn("performance:flush",function(token)
+                -- Run after the game's model-construction callback has returned.
+                ctx:wait(.1)
+                local batch=pending;pending={}
+                local count=0
+                for item in pairs(batch)do
+                    if not token.alive()or not self.enabled then return end
+                    visual(item);count=count+1
+                    if count%80==0 then ctx:wait(.03)end
+                end
+                flushScheduled=false
+                if next(pending)then added(next(pending))end
+            end)
+        end
+        ctx:connect("performance:added", workspace.DescendantAdded, added)
         ctx:connect("performance:lighting", lighting.ChildAdded, visual)
         ctx:spawn("performance:initial", function(token)
             local candidates = workspace:QueryDescendants("BasePart, Decal, Texture, ParticleEmitter, Trail, Beam, Smoke, Fire, Sparkles, Sound")

@@ -17556,6 +17556,14 @@ function Core.new(role)
         self.state, self.detail = state, detail or ""
         if self.onStatus then pcall(self.onStatus, state, self.detail) end
     end
+    function ctx:checkpoint(stage, values)
+        local record={stage=stage,role=role,jobId=self.jobId,at=os.time(),uptime=os.clock()-self.startedAt}
+        for key,value in pairs(values or {})do
+            if type(value)=='number'or type(value)=='boolean'then record[key]=value end
+        end
+        self.lastCheckpoint=record
+        self:writeJson("vichop_checkpoint_"..tostring(player.UserId)..".json",record)
+    end
     function ctx:reportError(name, errorValue)
         local detail = tostring(errorValue)
         -- Retain a useful source/line diagnostic locally, with configured secrets removed.
@@ -17766,6 +17774,8 @@ function Core.new(role)
         end
         local playerGui = player:FindFirstChildOfClass("PlayerGui")
         if not playerGui or not playerGui:FindFirstChild("ScreenGui") then return false, "interface_loading" end
+        local minimum=math.clamp(tonumber(config.minimumHopSeconds)or 8,8,30)
+        if os.clock()-self.startedAt<minimum then return false,"arrival_settling"end
         return true
     end
     function ctx:teleport(destination, data)
@@ -17828,6 +17838,7 @@ function Core.new(role)
             fail("continuation_unavailable")
             return false, failure
         end
+        self:checkpoint("teleport_call")
         local ok = pcall(services.TeleportService.TeleportToPlaceInstance, services.TeleportService,
             game.PlaceId, destination, player, nil, context)
         if not ok then fail("teleport_call_failed") end
@@ -17888,8 +17899,11 @@ return Fields
 end)()
 
 modules["shared/hive"] = (function()
--- Hive approach owns its tween and character changes until verification ends.
+-- Ordinary hive approach; one claim request followed by replication settling.
 local Hive = {}
+local function checkpoint(ctx,stage,values)
+    if type(ctx.checkpoint)=="function"then ctx:checkpoint(stage,values)end
+end
 
 local function partsOf(model)
     local ok, parts = pcall(function() return model:QueryDescendants("BasePart") end)
@@ -17977,6 +17991,7 @@ function Hive.claim(ctx)
         ctx.hiveAttempt = {state = "already_owned", owned = true, remoteFired = false}
         return true
     end
+    if ctx.hiveRetryAt and os.clock()<ctx.hiveRetryAt then return false end
     if ctx._hiveApproach then return false end
     ctx._hiveBusy = true
     if not ctx._hiveCleanupInstalled then
@@ -17987,7 +18002,8 @@ function Hive.claim(ctx)
         end)
     end
     ctx:setStatus("CLAIMING_HIVE", "Preparing bees")
-    local started, deadline = os.clock(), os.clock() + 7
+    local started, deadline = os.clock(), os.clock() + 18
+    checkpoint(ctx,"hive_waiting")
     local debug = {state = "waiting", finished = false, remoteFired = false, owned = false}
     ctx.hiveAttempt = debug
     local ok, result = xpcall(function()
@@ -18025,15 +18041,16 @@ function Hive.claim(ctx)
                 if record.collisions[item] == nil then record.collisions[item] = item.CanCollide end
                 item.CanCollide = false
             end
-            for _, item in ipairs(partsOf(model)) do noclip(item) end
-            ctx:connect("hive:part", model.DescendantAdded, noclip)
+            -- MoveTo needs normal ground collision; never rewrite a character
+            -- while the game is attaching the hive's bee models.
+            checkpoint(ctx,"hive_approach",{distance=distance})
             -- Arceus X can freeze when TweenService, root anchoring and an
             -- executor callback overlap. Use ordinary Humanoid movement for
             -- the hive approach; it yields through the game scheduler.
             humanoid.AutoRotate = true
             pcall(function() humanoid.WalkSpeed = math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100) end)
             local destination = part.Position + Vector3.new(0, 3.25, 0)
-            local untilClock = math.min(deadline, os.clock() + math.clamp(distance / math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100), 0.5, 7))
+            local untilClock = math.min(deadline, os.clock() + math.clamp(distance / math.clamp(tonumber(ctx.config.hiveWalkSpeed) or 70, 16, 100) + 2, 2, 10))
             local nextMove = 0
             while ctx:alive() and ctx.player.Character == model and humanoid.Health > 0
                 and os.clock() < untilClock do
@@ -18052,17 +18069,28 @@ function Hive.claim(ctx)
                 and debug.rootDistance and debug.rootDistance <= 8 and available(platform, hive) then
                 debug.state = "verifying"
                 local hiveId = hive:FindFirstChild("HiveID")
-                local verifyUntil, nextFire = math.min(deadline, os.clock() + 1.1), 0
-                while hiveId and ctx:alive() and ctx.player.Character == model and os.clock() < verifyUntil do
-                    if owned(ctx) then restore(ctx, record); return true end
-                    if not available(platform, hive) then break end
-                    if os.clock() >= nextFire then
-                        remote:FireServer(hiveId.Value)
-                        debug.remoteFired = true
-                        nextFire = os.clock() + 0.35
+                if hiveId then
+                    -- Restore ordinary physics before asking the server to load
+                    -- bees. One request; a slow response must not trigger a burst.
+                    restore(ctx,record)
+                    checkpoint(ctx,"hive_remote_before")
+                    remote:FireServer(hiveId.Value)
+                    debug.remoteFired=true
+                    checkpoint(ctx,"hive_remote_returned")
+                    local verifyUntil=math.min(deadline,os.clock()+6)
+                    while ctx:alive()and ctx.player.Character==model and os.clock()<verifyUntil do
+                        if owned(ctx)then
+                            checkpoint(ctx,"hive_owned")
+                            ctx:setStatus("LOADING_BEES","Hive claimed · letting bees load")
+                            local settleUntil=math.min(deadline,os.clock()+2)
+                            while ctx:alive()and os.clock()<settleUntil do ctx:wait(.1)end
+                            checkpoint(ctx,"hive_settled")
+                            return ctx:alive()
+                        end
+                        ctx:wait(.15)
                     end
-                    ctx:wait(0.05)
                 end
+                return false
             else
                 debug.state = record.finished and "destination_changed" or "approach_incomplete"
             end
@@ -18075,6 +18103,7 @@ function Hive.claim(ctx)
     ctx._hiveBusy = false
     debug.elapsed = math.floor((os.clock() - started) * 100) / 100
     debug.owned = ok and result == true
+    if not debug.owned then ctx.hiveRetryAt=os.clock()+15 end
     if debug.owned then debug.state = "owned"
     elseif not ctx:alive() then debug.state = "cancelled"
     elseif not ok then debug.state, debug.error = "error", tostring(result):sub(1, 160)
@@ -18798,6 +18827,7 @@ function Performance.new(ctx)
     function self:apply(enabled)
         self.enabled = enabled == true
         ctx:cancel("performance:initial")
+        ctx:cancel("performance:flush")
         ctx:disconnect("performance:added"); ctx:disconnect("performance:lighting")
         if not self.enabled then
             for object, props in pairs(self.originals) do
@@ -18820,7 +18850,27 @@ function Performance.new(ctx)
             if not self.oldFps and type(getfpscap) == "function" then local ok,v=pcall(getfpscap); if ok then self.oldFps=v end end
             pcall(setfpscap, math.clamp(fps, 15, 60))
         end
-        ctx:connect("performance:added", workspace.DescendantAdded, visual)
+        local pending={};local flushScheduled=false
+        local added
+        added=function(object)
+            pending[object]=true
+            if flushScheduled then return end
+            flushScheduled=true
+            ctx:spawn("performance:flush",function(token)
+                -- Run after the game's model-construction callback has returned.
+                ctx:wait(.1)
+                local batch=pending;pending={}
+                local count=0
+                for item in pairs(batch)do
+                    if not token.alive()or not self.enabled then return end
+                    visual(item);count=count+1
+                    if count%80==0 then ctx:wait(.03)end
+                end
+                flushScheduled=false
+                if next(pending)then added(next(pending))end
+            end)
+        end
+        ctx:connect("performance:added", workspace.DescendantAdded, added)
         ctx:connect("performance:lighting", lighting.ChildAdded, visual)
         ctx:spawn("performance:initial", function(token)
             local candidates = workspace:QueryDescendants("BasePart, Decal, Texture, ParticleEmitter, Trail, Beam, Smoke, Fire, Sparkles, Sound")
@@ -19480,6 +19530,7 @@ end
 local function hunt(claim)
     local arrivalDeadline = os.clock() + 15
     while ctx:alive() and not game:IsLoaded() and os.clock() < arrivalDeadline do ctx:wait(0.1) end
+    ctx:checkpoint("hunt_arrived")
     if not claimHive() then
         if ctx:alive() and not ctx.recovering then
             return finishOutcome({requestId = ctx:id(), eventId = claim.eventId, token = claim.token,

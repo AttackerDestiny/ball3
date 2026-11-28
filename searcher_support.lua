@@ -17556,6 +17556,14 @@ function Core.new(role)
         self.state, self.detail = state, detail or ""
         if self.onStatus then pcall(self.onStatus, state, self.detail) end
     end
+    function ctx:checkpoint(stage, values)
+        local record={stage=stage,role=role,jobId=self.jobId,at=os.time(),uptime=os.clock()-self.startedAt}
+        for key,value in pairs(values or {})do
+            if type(value)=='number'or type(value)=='boolean'then record[key]=value end
+        end
+        self.lastCheckpoint=record
+        self:writeJson("vichop_checkpoint_"..tostring(player.UserId)..".json",record)
+    end
     function ctx:reportError(name, errorValue)
         local detail = tostring(errorValue)
         -- Retain a useful source/line diagnostic locally, with configured secrets removed.
@@ -17766,6 +17774,8 @@ function Core.new(role)
         end
         local playerGui = player:FindFirstChildOfClass("PlayerGui")
         if not playerGui or not playerGui:FindFirstChild("ScreenGui") then return false, "interface_loading" end
+        local minimum=math.clamp(tonumber(config.minimumHopSeconds)or 8,8,30)
+        if os.clock()-self.startedAt<minimum then return false,"arrival_settling"end
         return true
     end
     function ctx:teleport(destination, data)
@@ -17828,6 +17838,7 @@ function Core.new(role)
             fail("continuation_unavailable")
             return false, failure
         end
+        self:checkpoint("teleport_call")
         local ok = pcall(services.TeleportService.TeleportToPlaceInstance, services.TeleportService,
             game.PlaceId, destination, player, nil, context)
         if not ok then fail("teleport_call_failed") end
@@ -18414,6 +18425,7 @@ function Performance.new(ctx)
     function self:apply(enabled)
         self.enabled = enabled == true
         ctx:cancel("performance:initial")
+        ctx:cancel("performance:flush")
         ctx:disconnect("performance:added"); ctx:disconnect("performance:lighting")
         if not self.enabled then
             for object, props in pairs(self.originals) do
@@ -18436,7 +18448,27 @@ function Performance.new(ctx)
             if not self.oldFps and type(getfpscap) == "function" then local ok,v=pcall(getfpscap); if ok then self.oldFps=v end end
             pcall(setfpscap, math.clamp(fps, 15, 60))
         end
-        ctx:connect("performance:added", workspace.DescendantAdded, visual)
+        local pending={};local flushScheduled=false
+        local added
+        added=function(object)
+            pending[object]=true
+            if flushScheduled then return end
+            flushScheduled=true
+            ctx:spawn("performance:flush",function(token)
+                -- Run after the game's model-construction callback has returned.
+                ctx:wait(.1)
+                local batch=pending;pending={}
+                local count=0
+                for item in pairs(batch)do
+                    if not token.alive()or not self.enabled then return end
+                    visual(item);count=count+1
+                    if count%80==0 then ctx:wait(.03)end
+                end
+                flushScheduled=false
+                if next(pending)then added(next(pending))end
+            end)
+        end
+        ctx:connect("performance:added", workspace.DescendantAdded, added)
         ctx:connect("performance:lighting", lighting.ChildAdded, visual)
         ctx:spawn("performance:initial", function(token)
             local candidates = workspace:QueryDescendants("BasePart, Decal, Texture, ParticleEmitter, Trail, Beam, Smoke, Fire, Sparkles, Sound")

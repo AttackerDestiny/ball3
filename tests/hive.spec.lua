@@ -50,7 +50,10 @@ local function fixture(options)
     remote.FireServer = function(_, hiveId)
         assert(hiveId == 2); remoteCalls = remoteCalls + 1
         if options.remoteError then error("remote failure") end
-        if options.confirm ~= false then owner.Value, playerRef.Value = player, player end
+        if options.confirm ~= false then
+            if options.confirmAfter then spawn(function()coroutine.yield(options.confirmAfter);owner.Value,playerRef.Value=player,player end)
+            else owner.Value,playerRef.Value=player,player end
+        end
     end
     local workspace = {FindFirstChild = function(_, name)
         return name == "HivePlatforms" and clock >= (options.hiveAfter or 0) and platforms or nil
@@ -107,7 +110,7 @@ local function fixture(options)
         while #queue > 0 do
             table.sort(queue, function(a, b) return a.wake < b.wake end)
             local item = table.remove(queue, 1); clock = item.wake
-            assert(clock < 20, "test exceeded deadline")
+            assert(clock < 30, "test exceeded deadline")
             local ok, wait = coroutine.resume(item.thread); assert(ok, wait)
             if coroutine.status(item.thread) ~= "dead" then item.wake = clock + (wait or 0); table.insert(queue, item) end
         end
@@ -139,7 +142,7 @@ test("stopping during approach restores original character properties", function
     f.run(function()
         f.spawn(function()
             f.ctx:wait(0.1)
-            assert(not f.root.Anchored and not f.root.CanCollide and f.humanoid.AutoRotate)
+            assert(not f.root.Anchored and f.root.CanCollide and f.humanoid.AutoRotate)
             f.ctx:stop()
             restored(f)
         end)
@@ -174,7 +177,7 @@ test("unconfirmed remote never counts a successful claim", function()
     local f = fixture({confirm = false})
     f.run(function()
         assert(not f.module.claim(f.ctx))
-        assert(not f.ctx.hiveAttempt.owned and f.remoteCalls() > 0 and f.remoteCalls() <= 8)
+        assert(not f.ctx.hiveAttempt.owned and f.remoteCalls() == 1)
         restored(f)
     end)
 end)
@@ -196,7 +199,7 @@ test("missing hive data stays bounded and stopping its wait changes no physics",
     local f = fixture({hiveAfter = 100})
     f.run(function()
         assert(not f.module.claim(f.ctx))
-        assert(f.ctx.hiveAttempt.elapsed >= 7 and f.ctx.hiveAttempt.elapsed < 7.2)
+        assert(f.ctx.hiveAttempt.elapsed >= 18 and f.ctx.hiveAttempt.elapsed < 18.2)
         assert(#f.tweens == 0 and f.remoteCalls() == 0)
         restored(f)
     end)
@@ -209,4 +212,15 @@ test("missing hive data stays bounded and stopping its wait changes no physics",
     end)
 end)
 
+test("slow hive replication receives one claim request and settles before hunting",function()
+    local f=fixture({confirmAfter=2.5})
+    f.ctx.checkpoints={}
+    function f.ctx:checkpoint(stage)table.insert(self.checkpoints,stage)end
+    f.run(function()
+        assert(f.module.claim(f.ctx));assert(f.remoteCalls()==1)
+        assert(f.ctx.hiveAttempt.elapsed>=4.5)
+        assert(f.ctx.checkpoints[#f.ctx.checkpoints]=='hive_settled')
+        restored(f)
+    end)
+end)
 print("Passed " .. total .. " hive behavior tests")

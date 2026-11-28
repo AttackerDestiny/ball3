@@ -33,3 +33,9 @@ The hive approach no longer uses a TweenService callback or anchors the Humanoid
 ## Unified loader continuation
 
 The unified source is cached before room selection and queued once per server on supported executors. A repeated loader execution refreshes the cache without stacking queue entries. Role teleport retries reuse that queue, and the queued entry falls back to the staged file. Opiumware keeps its existing autoexecute path without native queueing. This resumes saved room/role preferences after teleports; reopening a fully terminated Roblox process still requires the executor to run the loader through its own autoexecute feature. Intermittent killer-only Arceus X hop freezes remain unverified without a live reproduction; a continuation handler does not fix a native process lock.
+
+## Arceus hop/claim diagnostics
+
+A live Arceus X 2.4.4 run reproduced a stalled transition with repeated `Script:567 recursive` frames and long CorePackages execution warnings. Those frames do not by themselves identify hive code or prove a native executor cause. A later file checkpoint recorded Main calling teleport at runtime age 1.50 seconds; Main now requires at least eight seconds of arrival settling before another hop. Searcher timing is unchanged.
+
+Hive claiming now sends one request and waits for ownership rather than retrying the request during bee replication. It restores ordinary character physics before that request, leaves ground collisions enabled during MoveTo, and waits briefly after ownership. Cosmetic DescendantAdded changes run in delayed, bounded batches rather than inside game model-construction callbacks. Saved per-account checkpoints identify application startup, teleport call, hive approach, remote send/return, ownership, and settling. No credentials or room key are included in checkpoints. These changes passed deterministic checks; the full post-hop hive freeze is still under live investigation.
