@@ -93,7 +93,7 @@ function Bootstrap.run(settings,modules)
             local executor=identifyexecutor or getexecutorname
             local ok,name=pcall(executor or function()return ''end)
             local opium=ok and type(name)=='string'and name:lower():find('opiumware',1,true)~=nil
-            current.queueOnTeleport=not opium;current.continuation=opium and 'autoexec'or 'queue'
+            current.queueOnTeleport=continuation.mode=='queue';current.continuation=continuation.mode
             local source=assert(env.__VICHOP_UNIFIED_SOURCE,'Cached loader source missing')
             local cache='local s='..string.format('%q',source)..';getgenv().__VICHOP_UNIFIED_SOURCE=s;assert(loadstring(s))()'
             assert(pcall(writefile,'vichop.lua',cache),'Cannot cache loader')

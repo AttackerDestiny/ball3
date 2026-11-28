@@ -1,8 +1,8 @@
 local function fixture(options)
  options=options or {};local files,calls={},{};local env={}
- local sandbox=setmetatable({writefile=function(p,s)if options.writeError then error('denied')end;files[p]=s end,readfile=function(p)assert(files[p]);return files[p]end,identifyexecutor=function()return options.executor or 'Arceus X'end,queue_on_teleport=not options.noQueue and function(s)if options.queueError then error('queue failed')end;calls[#calls+1]=s end or nil},{__index=_G})
+ local sandbox=setmetatable({writefile=function(p,s)if options.writeError then error('denied')end;files[p]=s end,readfile=function(p)assert(files[p]);return files[p]end,identifyexecutor=function()return options.executor or 'Delta'end,queue_on_teleport=not options.noQueue and function(s)if options.queueError then error('queue failed')end;calls[#calls+1]=s end or nil},{__index=_G})
  local module=assert(loadfile('src/shared/continuation.lua','t',sandbox))()
- return {install=function(source,job)return module.install(env,source,job)end,files=files,calls=calls,env=env,sandbox=sandbox}
+ return {install=function(source,job)return module.install(env,source,job)end,files=files,calls=calls,env=env,sandbox=sandbox,handler=module.arceusHandler}
 end
 local n=0;local function test(name,fn)fn();n=n+1;print('ok '..n..' - '..name)end
 test('loader is cached and queued before room selection',function()
@@ -22,5 +22,10 @@ end)
 test('unavailable continuation fails explicitly and permits a later retry',function()
  for _,o in ipairs({{writeError=true},{noQueue=true},{queueError=true}})do local f=fixture(o);assert(not f.install('return 42','a').ready);assert(not f.env.__VICHOP_CONTINUATION)end
  local f=fixture();assert(not f.install('','a').ready)
+end)
+test('Arceus installs an exact autoexecute handler and avoids native queue',function()
+ local f=fixture({executor='Arceus X'});local state=f.install('return 42','a')
+ assert(state.ready and state.mode=='autoexec'and not state.queued and #f.calls==0)
+ assert(f.files['../Autoexec/vichop.lua']==f.handler)
 end)
 print('Passed '..n..' continuation checks')
