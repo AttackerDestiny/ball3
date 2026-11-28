@@ -29,3 +29,7 @@ The application owns one WindUI window and starts no role controller until you a
 ## Hive compatibility
 
 The hive approach no longer uses a TweenService callback or anchors the HumanoidRootPart. It calls Humanoid:MoveTo at bounded intervals, waits for arrival, fires the claim request only after the platform/remote are present, and restores the saved WalkSpeed, rotation and collision properties. This is the Arceus X compatibility path; no live Arceus client was available for confirmation in this run.
+
+## Unified loader continuation
+
+The unified source is cached before room selection and queued once per server on supported executors. A repeated loader execution refreshes the cache without stacking queue entries. Role teleport retries reuse that queue, and the queued entry falls back to the staged file. Opiumware keeps its existing autoexecute path without native queueing. This resumes saved room/role preferences after teleports; reopening a fully terminated Roblox process still requires the executor to run the loader through its own autoexecute feature. Intermittent killer-only Arceus X hop freezes remain unverified without a live reproduction; a continuation handler does not fix a native process lock.

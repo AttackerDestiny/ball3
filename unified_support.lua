@@ -17425,6 +17425,41 @@ return aa
 return assert(loadstring(source, "Vichop/WindUI"))()
 end
 
+modules["shared/continuation"] = (function()
+-- Cache the unified entry point immediately, including before room selection.
+-- Queue once per client context; role retries reuse this continuation.
+local Continuation={}
+function Continuation.install(env,source,jobId)
+    if type(source)~='string'or source==''then return {ready=false,error='source_missing'}end
+    if type(writefile)~='function'or type(readfile)~='function'then return {ready=false,error='file_access_unavailable'}end
+    local cache='local s='..string.format('%q',source)..';getgenv().__VICHOP_UNIFIED_SOURCE=s;assert(loadstring(s))()'
+    for _,path in ipairs({'vichop.lua.tmp','vichop.lua'})do
+        local ok=pcall(writefile,path,cache)
+        if not ok then return {ready=false,error='cache_write_failed'}end
+    end
+    local verified,saved=pcall(readfile,'vichop.lua')
+    if not verified or saved~=cache then return {ready=false,error='cache_verification_failed'}end
+    local identify=identifyexecutor or getexecutorname
+    local ok,name=pcall(identify or function()return ''end)
+    local opium=ok and type(name)=='string'and name:lower():find('opiumware',1,true)~=nil
+    if opium then return {ready=true,mode='autoexec',queued=false}end
+    local queue=queue_on_teleport or queueonteleport or(syn and syn.queue_on_teleport)or(fluxus and fluxus.queue_on_teleport)
+    if type(queue)~='function'then return {ready=false,error='teleport_queue_unavailable'}end
+    local previous=env.__VICHOP_CONTINUATION
+    if previous and previous.jobId==jobId and previous.queued then return previous end
+    local queued=pcall(queue,[=[local ok,source=pcall(readfile,'vichop.lua')
+if not ok or type(source)~='string'or source==''then ok,source=pcall(readfile,'vichop.lua.tmp')end
+assert(ok and type(source)=='string'and source~='','[Vichop] Cached loader unavailable; execute the loader again')
+local run,err=loadstring(source)
+assert(run,err)
+run()]=])
+    local state={ready=queued,queued=queued,jobId=jobId,mode='queue',error=not queued and 'teleport_queue_failed'or nil}
+    if queued then env.__VICHOP_CONTINUATION=state end
+    return state
+end
+return Continuation
+end)()
+
 modules["shared/core"] = (function()
 -- Executor-facing runtime. No configuration or credential is baked into the bundle.
 local Core = {}
@@ -17501,6 +17536,10 @@ function Core.new(role)
         startedAt = os.clock(),
         resumePath = "vichop_" .. role .. "_resume_" .. tostring(player.UserId) .. ".json",
     }
+    local continuation=env.__VICHOP_CONTINUATION
+    if config.entryFile=='vichop.lua'and continuation and continuation.jobId==game.JobId and continuation.queued then
+        ctx.queueInstalled=true
+    end
     env[runtimeKey] = ctx
     local app = env.__VICHOP_APPLICATION
     if role ~= "app" and app and app.ctx then
@@ -19936,7 +19975,9 @@ function Bootstrap.normalize(value)
 end
 function Bootstrap.run(settings,modules)
     assert(type(settings)=='table','Load Vichop using the published loader')
-    local env=getgenv();local previous=env.__VICHOP_APPLICATION
+    local env=getgenv()
+    local continuation=modules['shared/continuation'].install(env,env.__VICHOP_UNIFIED_SOURCE,game.JobId)
+    local previous=env.__VICHOP_APPLICATION
     if previous and previous.ctx:alive()and previous.ctx.config.buildId==settings.buildId then previous.options:open();return previous end
     if previous then if previous.runtime then previous.runtime:stop('updated')end;previous.ctx:stop('updated')end
     for _,role in ipairs({'KILLER','SEARCHER'})do local old=env['__VICHOP_'..role..'_RUNTIME'];if old and old.active then old:stop('unified_loader')end end
@@ -19965,7 +20006,7 @@ function Bootstrap.run(settings,modules)
     if saved.useMainSettings==nil then saved.useMainSettings=true end
     env.VICHOP_CONFIG=saved
     local ctx=assert(modules['shared/core'].new('app'))
-    local app={ctx=ctx};env.__VICHOP_APPLICATION=app
+    local app={ctx=ctx,continuation=continuation};env.__VICHOP_APPLICATION=app
     app.performance=modules['shared/performance'].new(ctx)
     app.hud=modules['shared/hud'].new(ctx,{})
     ctx:setStatus('SETUP','Choose a room key and account role')
@@ -19987,6 +20028,7 @@ function Bootstrap.run(settings,modules)
         local role=ctx.config.selectedRole
         if not room then return false,'Use 3–64 letters, numbers, spaces, _ or - for the room key.'end
         if role~='killer'and role~='searcher'then return false,'Choose Main or Searcher.'end
+        if not continuation.ready then return false,'Automatic continuation unavailable: '..tostring(continuation.error)end
         if self.connecting then return false,'Already connecting.'end
         if self.runtime and self.runtime.pendingOutcome then return false,'Waiting for the current outcome to finish.'end
         self.connecting=true

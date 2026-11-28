@@ -73,6 +73,10 @@ function Core.new(role)
         startedAt = os.clock(),
         resumePath = "vichop_" .. role .. "_resume_" .. tostring(player.UserId) .. ".json",
     }
+    local continuation=env.__VICHOP_CONTINUATION
+    if config.entryFile=='vichop.lua'and continuation and continuation.jobId==game.JobId and continuation.queued then
+        ctx.queueInstalled=true
+    end
     env[runtimeKey] = ctx
     local app = env.__VICHOP_APPLICATION
     if role ~= "app" and app and app.ctx then

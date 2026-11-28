@@ -8,7 +8,9 @@ function Bootstrap.normalize(value)
 end
 function Bootstrap.run(settings,modules)
     assert(type(settings)=='table','Load Vichop using the published loader')
-    local env=getgenv();local previous=env.__VICHOP_APPLICATION
+    local env=getgenv()
+    local continuation=modules['shared/continuation'].install(env,env.__VICHOP_UNIFIED_SOURCE,game.JobId)
+    local previous=env.__VICHOP_APPLICATION
     if previous and previous.ctx:alive()and previous.ctx.config.buildId==settings.buildId then previous.options:open();return previous end
     if previous then if previous.runtime then previous.runtime:stop('updated')end;previous.ctx:stop('updated')end
     for _,role in ipairs({'KILLER','SEARCHER'})do local old=env['__VICHOP_'..role..'_RUNTIME'];if old and old.active then old:stop('unified_loader')end end
@@ -37,7 +39,7 @@ function Bootstrap.run(settings,modules)
     if saved.useMainSettings==nil then saved.useMainSettings=true end
     env.VICHOP_CONFIG=saved
     local ctx=assert(modules['shared/core'].new('app'))
-    local app={ctx=ctx};env.__VICHOP_APPLICATION=app
+    local app={ctx=ctx,continuation=continuation};env.__VICHOP_APPLICATION=app
     app.performance=modules['shared/performance'].new(ctx)
     app.hud=modules['shared/hud'].new(ctx,{})
     ctx:setStatus('SETUP','Choose a room key and account role')
@@ -59,6 +61,7 @@ function Bootstrap.run(settings,modules)
         local role=ctx.config.selectedRole
         if not room then return false,'Use 3–64 letters, numbers, spaces, _ or - for the room key.'end
         if role~='killer'and role~='searcher'then return false,'Choose Main or Searcher.'end
+        if not continuation.ready then return false,'Automatic continuation unavailable: '..tostring(continuation.error)end
         if self.connecting then return false,'Already connecting.'end
         if self.runtime and self.runtime.pendingOutcome then return false,'Waiting for the current outcome to finish.'end
         self.connecting=true
