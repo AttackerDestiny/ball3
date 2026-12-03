@@ -19259,7 +19259,7 @@ function Walking.new(ctx,fields,travel)
             elseif fields.contains(zone,part.Position,2)and math.abs(root.Position.Y-part.Position.Y)<10 and not dangerous(part.Position,hazards)
                 and (not self.ignored[part]or self.ignored[part]<os.clock())then
                 local d=(root.Position-part.Position).Magnitude
-                local score=d-(data.kind=='impale'and 55 or data.kind=='rage'and 30 or data.kind=='flame'and 15 or 0)
+                local score=d-(data.kind=='impale'and 55 or data.kind=='rage'and 30 or data.kind=='flame'and 45 or 0)
                 if part==self.selected then score=score-8 end
                 if not best or score<best then goal,best,selected=part.Position,score,part end
             end
