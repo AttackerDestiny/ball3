@@ -18100,6 +18100,33 @@ function Options.new(ctx,hud,nectar,performance,ui)
             fn(value);save();self:refresh()
         end
     end
+    function self:resetSession()
+        local runtime=application and application.runtime or ctx
+        local stats=runtime.stats
+        if not stats then
+            hud.startedAt=os.time()
+            self:refresh()
+            return true
+        end
+        local nextStats={}
+        for key,value in pairs(stats)do nextStats[key]=value end
+        nextStats.sessionKills=0
+        nextStats.sessionStingers=0
+        nextStats.sessionGiftedKills=0
+        nextStats.startedAt=os.time()
+        nextStats.sessionStartedAt=nextStats.startedAt
+        nextStats.updatedAt=nextStats.startedAt
+        if not runtime:writeJson('vichop_stats.json',nextStats)then
+            self.saved='Could not save session reset'
+            self:refresh()
+            return false
+        end
+        for key,value in pairs(nextStats)do stats[key]=value end
+        hud.startedAt=nextStats.startedAt
+        self.saved='Session reset'
+        self:refresh()
+        return true
+    end
     function self:resize()
         if not self.window then return end
         local camera=workspace.CurrentCamera
@@ -18238,6 +18265,10 @@ function Options.new(ctx,hud,nectar,performance,ui)
         card(metricGroup,'kills','0','TOTAL KILLS')
         if ctx.role~='searcher'then card(metricGroup,'stingers','0','STINGERS EARNED')end
         card(overview,'session','Session at a glance','Your run is ready.')
+        self.controls.resetSession=touch(overview:Button({Title='Reset session',Desc='Restart session counters and elapsed time.',Icon='rotate-ccw',Callback=function()
+            if self.alive and ctx:alive()then self:resetSession()end
+        end}))
+
         for _,key in ipairs({'kills','stingers'})do
             local frame=element(self.controls[key])
             if frame and frame.UIElements.Title then frame.UIElements.Title.TextSize=32 end
