@@ -126,7 +126,7 @@ function Options.new(ctx,hud,nectar,performance,ui)
         local viewport=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800,600)
         local layout=ui.layout(viewport.X,viewport.Y)
         local window=library:CreateWindow({
-            Title='VICHOP',Author=ctx.role~='searcher'and 'Hunt. Maintain. Repeat.'or 'Find the next opportunity.',
+            Title='VICHOP v2.1.0',Author=ctx.role~='searcher'and 'Hunt. Maintain. Repeat.'or 'Find the next opportunity.',
             Icon='hexagon',Folder='VichopUI',Theme=theme.Name,
             Size=UDim2.fromOffset(layout.width,layout.height),
             MinSize=Vector2.new(math.min(280,layout.width),math.min(220,layout.height)),
