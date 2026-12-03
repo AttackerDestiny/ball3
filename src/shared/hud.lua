@@ -1,6 +1,6 @@
 -- Compact AFK dock. The complete control surface is supplied by WindUI on demand.
 local Hud={}
-Hud.version='2.1.1'
+Hud.version='2.1.2'
 local C={base=Color3.fromRGB(12,20,26),edge=Color3.fromRGB(45,71,77),text=Color3.fromRGB(235,245,244),muted=Color3.fromRGB(138,161,165),mint=Color3.fromRGB(102,232,194)}
 local function make(class,props,parent)
     local object=Instance.new(class);for k,v in pairs(props)do object[k]=v end;object.Parent=parent;return object

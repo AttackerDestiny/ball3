@@ -211,6 +211,12 @@ local function step()
     if ctx.tasks["connection:recover"] then return end
     if state.preparing and not ctx.tasks.allocate then state.preparing = false end
     if state.refilling and not ctx.tasks.discovery then state.refilling = false end
+    if state.nextHop and tonumber(state.nextHop.expiresAt)
+        and tonumber(state.nextHop.expiresAt)<=ctx:now()+5 then
+        state.failedJobId=state.nextHop.jobId
+        state.nextHop=nil
+        state.allocationAt=0
+    end
     prepare()
     local search=filters.get(ctx)
     ctx.config.minimumHopSeconds=search.hopDelay
