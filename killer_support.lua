@@ -18153,7 +18153,7 @@ end)()
 modules["shared/hud"] = (function()
 -- Compact AFK dock. The complete control surface is supplied by WindUI on demand.
 local Hud={}
-Hud.version='2.1.0'
+Hud.version='2.1.1'
 local C={base=Color3.fromRGB(12,20,26),edge=Color3.fromRGB(45,71,77),text=Color3.fromRGB(235,245,244),muted=Color3.fromRGB(138,161,165),mint=Color3.fromRGB(102,232,194)}
 local function make(class,props,parent)
     local object=Instance.new(class);for k,v in pairs(props)do object[k]=v end;object.Parent=parent;return object
@@ -18524,6 +18524,9 @@ function Options.new(ctx,hud,nectar,performance,ui)
         end
         local nextStats={}
         for key,value in pairs(stats)do nextStats[key]=value end
+        nextStats.totalKills=0
+        nextStats.totalStingers=0
+        nextStats.giftedKills=0
         nextStats.sessionKills=0
         nextStats.sessionStingers=0
         nextStats.sessionGiftedKills=0
@@ -18537,6 +18540,8 @@ function Options.new(ctx,hud,nectar,performance,ui)
         end
         for key,value in pairs(nextStats)do stats[key]=value end
         hud.startedAt=nextStats.startedAt
+        hud.stats=stats
+        if runtime.onStatus then runtime.onStatus(runtime.state,runtime.detail)end
         self.saved='Session reset'
         self:refresh()
         return true
@@ -18606,7 +18611,7 @@ function Options.new(ctx,hud,nectar,performance,ui)
         local viewport=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800,600)
         local layout=ui.layout(viewport.X,viewport.Y)
         local window=library:CreateWindow({
-            Title='VICHOP v2.1.0',Author=ctx.role~='searcher'and 'Hunt. Maintain. Repeat.'or 'Find the next opportunity.',
+            Title='VICHOP v2.1.1',Author=ctx.role~='searcher'and 'Hunt. Maintain. Repeat.'or 'Find the next opportunity.',
             Icon='hexagon',Folder='VichopUI',Theme=theme.Name,
             Size=UDim2.fromOffset(layout.width,layout.height),
             MinSize=Vector2.new(math.min(280,layout.width),math.min(220,layout.height)),
@@ -18679,7 +18684,7 @@ function Options.new(ctx,hud,nectar,performance,ui)
         card(metricGroup,'kills','0','TOTAL KILLS')
         if ctx.role~='searcher'then card(metricGroup,'stingers','0','STINGERS EARNED')end
         card(overview,'session','Session at a glance','Your run is ready.')
-        self.controls.resetSession=touch(overview:Button({Title='Reset session',Desc='Restart session counters and elapsed time.',Icon='rotate-ccw',Callback=function()
+        self.controls.resetSession=touch(overview:Button({Title='Reset session',Desc='Reset kill and stinger totals, session counters and elapsed time.',Icon='rotate-ccw',Callback=function()
             if self.alive and ctx:alive()then self:resetSession()end
         end}))
 

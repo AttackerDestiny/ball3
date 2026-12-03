@@ -1,7 +1,7 @@
 {
   "name": "vichop",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Transactional cloudphone coordination and standalone Luau clients",
   "scripts": {
     "build": "python3 tools/build.py",
