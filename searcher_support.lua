@@ -18103,6 +18103,10 @@ function Options.new(ctx,hud,nectar,performance,ui)
     function self:resize()
         if not self.window then return end
         local camera=workspace.CurrentCamera
+        local size=camera and camera.ViewportSize
+        if size and self.lastViewport==size then return end
+        self.lastViewport=size
+        local camera=workspace.CurrentCamera
         local viewport=camera and camera.ViewportSize or Vector2.new(800,600)
         local layout=ui.layout(viewport.X,viewport.Y)
         self.layout=layout
@@ -18175,7 +18179,13 @@ function Options.new(ctx,hud,nectar,performance,ui)
             if gui then gui.DisplayOrder=1100;gui.ResetOnSpawn=false end
         end
         if library.DropdownGui then library.DropdownGui.DisplayOrder=1200 end
+        local buildSlice=os.clock()
         local function touch(control)
+            if os.clock()-buildSlice>=0.003 then
+                task.wait()
+                assert(self.alive and ctx:alive(), "UI build cancelled")
+                buildSlice=os.clock()
+            end
             local frame=element(control)
             if frame and frame.UIElements and frame.UIElements.Main then
                 local main=frame.UIElements.Main
@@ -18383,7 +18393,12 @@ function Options.new(ctx,hud,nectar,performance,ui)
     end
     function self:open()
         if self.loading or not self.alive then return end
-        if self.window then self.window:Open();if self.window.SetToTheCenter then self.window:SetToTheCenter()end;hud.window.Visible=false;self:refresh();return end
+        if self.window then
+            if self.window.Closed then self.window:Open() end
+            hud.window.Visible=false
+            self:refresh()
+            return
+        end
         self.loading=true
         ctx:spawn('ui:open',function(token)
             local ok,err=pcall(function()self:_build()end)
