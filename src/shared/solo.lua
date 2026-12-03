@@ -28,7 +28,7 @@ function Solo.new(ctx,watcher,filters)
         if ctx.config.dontHop~=false then return end
         local search=filters.get(ctx);ctx.config.minimumHopSeconds=search.hopDelay
         if os.clock()>=self.nextAt and not self.nextHop then
-            self.nextAt=os.clock()+3
+            self.nextAt=os.clock()+0.75
             local allocation=ctx:rpc('allocate',{requestId=ctx:id(),jobId=game.JobId,reservationToken=self.token,skipCurrent=self.skip,maxInServer=search.maxInServer},2)
             if allocation and allocation.ok then
                 self.token=allocation.reservationToken

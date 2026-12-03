@@ -330,7 +330,7 @@ local function hunt(claim)
                 nextSample = os.clock() + 0.5
             end
         end
-        ctx:wait(0.2)
+        ctx:wait(0.1)
     end
     endFight()
     if not ctx:alive() then return false end
@@ -439,7 +439,7 @@ local function controllerStep()
             else
                 if not result or not result.ok then ctx:setStatus("RECOVERING", "Queue unavailable") end
                 if result and result.ok and solo then solo:step()end
-                ctx:wait(math.clamp(tonumber(ctx.config.pollSeconds) or 1, 0.5, 5) + math.random() * 0.15)
+                ctx:wait(math.clamp(tonumber(ctx.config.pollSeconds) or 0.3, 0.2, 5) + math.random() * 0.05)
             end
         end
 end

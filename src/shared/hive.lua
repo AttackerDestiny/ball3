@@ -38,6 +38,9 @@ end
 local function restore(ctx, record)
     if not record or record.restored then return end
     record.restored = true
+    if record.align then record.align:Destroy() end
+    if record.attachment then record.attachment:Destroy() end
+    if record.connection then record.connection:Disconnect() end
     ctx:disconnect("hive:tween")
     ctx:disconnect("hive:part")
     if record.tween then
@@ -144,12 +147,22 @@ function Hive.claim(ctx)
             humanoid.AutoRotate = false
             for _, item in ipairs(partsOf(model)) do noclip(item) end
             local destination = part.CFrame * CFrame.new(0, 3.25, 0)
-            local speed = math.clamp(tonumber(ctx.config.tweenSpeed) or tonumber(ctx.config.hiveTweenSpeed) or 40, 10, 40)
+            local speed = math.clamp(tonumber(ctx.config.tweenSpeed) or 6, 1, 40) * 10
             local duration = math.max(0.1, (root.Position - destination.Position).Magnitude / speed)
             local untilClock = math.min(deadline, os.clock() + duration + 2)
-            record.tween = game:GetService("TweenService"):Create(root,
-                TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = destination})
-            record.tween:Play()
+            record.attachment = Instance.new("Attachment")
+            record.attachment.Parent = root
+            record.align = Instance.new("AlignPosition")
+            record.align.Mode = Enum.PositionAlignmentMode.OneAttachment
+            record.align.Attachment0 = record.attachment
+            record.align.Responsiveness = 20
+            record.align.MaxForce = math.huge
+            record.align.MaxVelocity = speed
+            record.align.Position = destination.Position
+            record.align.Parent = root
+            record.connection = game:GetService("RunService").PreSimulation:Connect(function()
+                for part in pairs(record.collisions) do if part.Parent then part.CanCollide = false end end
+            end)
             while ctx:alive() and ctx.player.Character == model and humanoid.Health > 0
                 and root.Parent and os.clock() < untilClock do
                 if (root.Position - part.Position).Magnitude <= 8 then

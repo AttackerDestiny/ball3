@@ -76,7 +76,7 @@ function Monsters.new(ctx)
         if self.model and self.model.Parent and self.humanoid and self.humanoid.Parent and self.humanoid.Health > 0 then
             return self.model, self.humanoid, self.level
         end
-        if os.clock() >= self.nextScan then self.nextScan = os.clock() + 1; refresh() end
+        if os.clock() >= self.nextScan then self.nextScan = os.clock() + 0.2; refresh() end
         return self.model, self.humanoid, self.level
     end
     function watcher:onChanged(callback) table.insert(self.listeners, callback) end

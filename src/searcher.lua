@@ -22,7 +22,7 @@ local state = {
     skipCurrent = type(resume.expectedJobId) == "string" and resume.expectedJobId ~= game.JobId,
 }
 ctx.searcher = state
-local scanSeconds = math.clamp(tonumber(ctx.config.scanSeconds) or 1, 0.5, 10)
+local scanSeconds = math.clamp(tonumber(ctx.config.scanSeconds) or 0.25, 0.1, 10)
 local replicationTimeout = math.clamp(tonumber(ctx.config.replicationTimeoutSeconds) or 10, 3, 30)
 local serverList = "https://games.roblox.com/v1/games/1537690962/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=100"
 
@@ -104,7 +104,7 @@ local function prepare()
                 state.nextHop = {jobId = result.jobId, token = result.token, expiresAt = result.expiresAt}
                 state.teleportAttempts = 0
             end
-            state.allocationAt = os.clock() + 1 + math.random() * 0.5
+            state.allocationAt = os.clock() + 0.25 + math.random() * 0.1
             refill(result.refill)
         else
             state.allocationFailures = state.allocationFailures + 1
@@ -189,7 +189,7 @@ local function hop()
     if not ctx:alive() then return end
     if success then
         ctx:setStatus("TELEPORTING", "Loading next server")
-        while ctx:alive() and ctx.teleporting do ctx:wait(0.1) end
+        while ctx:alive() and ctx.teleporting do ctx:wait(0.05) end
         if not ctx:alive() then return end
         failure = ctx.teleportFailure
     end
@@ -267,7 +267,7 @@ ctx:watchDisconnect(function(token)
         local leaseToken = destination and destination.token or state.currentToken
         local success, failure = ctx:teleport(jobId, {reservationToken = leaseToken, rejoin = true})
         if success then
-            while token.alive() and ctx.teleporting do ctx:wait(0.1) end
+            while token.alive() and ctx.teleporting do ctx:wait(0.05) end
             if not token.alive() then return end
             failure = ctx.teleportFailure
         end
@@ -282,6 +282,6 @@ ctx:spawn("controller", function(token)
             ctx:reportError("controller", err)
             ctx:wait(1)
         end
-        ctx:wait(0.1)
+        ctx:wait(0.05)
     end
 end)

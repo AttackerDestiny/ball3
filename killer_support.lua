@@ -17964,6 +17964,9 @@ end
 local function restore(ctx, record)
     if not record or record.restored then return end
     record.restored = true
+    if record.align then record.align:Destroy() end
+    if record.attachment then record.attachment:Destroy() end
+    if record.connection then record.connection:Disconnect() end
     ctx:disconnect("hive:tween")
     ctx:disconnect("hive:part")
     if record.tween then
@@ -18070,12 +18073,22 @@ function Hive.claim(ctx)
             humanoid.AutoRotate = false
             for _, item in ipairs(partsOf(model)) do noclip(item) end
             local destination = part.CFrame * CFrame.new(0, 3.25, 0)
-            local speed = math.clamp(tonumber(ctx.config.tweenSpeed) or tonumber(ctx.config.hiveTweenSpeed) or 40, 10, 40)
+            local speed = math.clamp(tonumber(ctx.config.tweenSpeed) or 6, 1, 40) * 10
             local duration = math.max(0.1, (root.Position - destination.Position).Magnitude / speed)
             local untilClock = math.min(deadline, os.clock() + duration + 2)
-            record.tween = game:GetService("TweenService"):Create(root,
-                TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = destination})
-            record.tween:Play()
+            record.attachment = Instance.new("Attachment")
+            record.attachment.Parent = root
+            record.align = Instance.new("AlignPosition")
+            record.align.Mode = Enum.PositionAlignmentMode.OneAttachment
+            record.align.Attachment0 = record.attachment
+            record.align.Responsiveness = 20
+            record.align.MaxForce = math.huge
+            record.align.MaxVelocity = speed
+            record.align.Position = destination.Position
+            record.align.Parent = root
+            record.connection = game:GetService("RunService").PreSimulation:Connect(function()
+                for part in pairs(record.collisions) do if part.Parent then part.CanCollide = false end end
+            end)
             while ctx:alive() and ctx.player.Character == model and humanoid.Health > 0
                 and root.Parent and os.clock() < untilClock do
                 if (root.Position - part.Position).Magnitude <= 8 then
@@ -18291,7 +18304,7 @@ function Monsters.new(ctx)
         if self.model and self.model.Parent and self.humanoid and self.humanoid.Parent and self.humanoid.Health > 0 then
             return self.model, self.humanoid, self.level
         end
-        if os.clock() >= self.nextScan then self.nextScan = os.clock() + 1; refresh() end
+        if os.clock() >= self.nextScan then self.nextScan = os.clock() + 0.2; refresh() end
         return self.model, self.humanoid, self.level
     end
     function watcher:onChanged(callback) table.insert(self.listeners, callback) end
@@ -18702,8 +18715,8 @@ function Options.new(ctx,hud,nectar,performance,ui)
         end
         local search=tab('search','Search settings','scan-search')
         ctx.config.search=ctx.config.search or {minLevel=1,maxLevel=20,onlyGifted=false,maxInServer=5,hopDelay=4}
-        self.controls.tweenSpeed=touch(search:Slider({Title='Tween speed',Desc='Hive and field travel speed in studs per second.',Step=1,Value={Min=10,Max=40,Default=math.clamp(tonumber(ctx.config.tweenSpeed)or 40,10,40)},Callback=callback(function(value)
-            ctx.config.tweenSpeed=math.clamp(tonumber(value)or 40,10,40)
+        self.controls.tweenSpeed=touch(search:Slider({Title='Tween speed',Desc='Atlas scale: 6 = 60 studs/second; 40 = 400.',Step=1,Value={Min=1,Max=40,Default=math.clamp(tonumber(ctx.config.tweenSpeed)or 6,1,40)},Callback=callback(function(value)
+            ctx.config.tweenSpeed=math.clamp(tonumber(value)or 6,1,40)
             if application and application.runtime then application.runtime.config.tweenSpeed=ctx.config.tweenSpeed end
         end)}))
         self.controls.walkSpeed=touch(search:Slider({Title='WalkSpeed',Desc='Ground movement while farming and collecting tokens.',Step=1,Value={Min=16,Max=90,Default=math.clamp(tonumber(ctx.config.walkSpeed)or 45,16,90)},Callback=callback(function(value)
@@ -19065,7 +19078,7 @@ function Solo.new(ctx,watcher,filters)
         if ctx.config.dontHop~=false then return end
         local search=filters.get(ctx);ctx.config.minimumHopSeconds=search.hopDelay
         if os.clock()>=self.nextAt and not self.nextHop then
-            self.nextAt=os.clock()+3
+            self.nextAt=os.clock()+0.75
             local allocation=ctx:rpc('allocate',{requestId=ctx:id(),jobId=game.JobId,reservationToken=self.token,skipCurrent=self.skip,maxInServer=search.maxInServer},2)
             if allocation and allocation.ok then
                 self.token=allocation.reservationToken
@@ -19122,7 +19135,8 @@ function Travel.to(ctx, destination, timeout)
         record={root=root,humanoid=h,anchored=root.Anchored,rotate=h.AutoRotate,collisions={}}
         for _,part in ipairs(model:QueryDescendants("BasePart"))do record.collisions[part]=part.CanCollide;part.CanCollide=false end
         h.AutoRotate=false
-        local speed=math.clamp(tonumber(ctx.config.tweenSpeed)or 40,10,40)
+        local speed=math.clamp(tonumber(ctx.config.tweenSpeed)or 6,1,40)
+        speed=speed*10
         local duration=(root.Position-destination).Magnitude/speed
         record.attachment=Instance.new("Attachment")
         record.attachment.Parent=root
@@ -19230,7 +19244,7 @@ function Walking.new(ctx,fields,travel)
             end
         end
         if os.clock()>=self.nextScan then
-            self.nextScan=os.clock()+1
+            self.nextScan=os.clock()+0.25
             local container=workspace:FindFirstChild('Collectibles')
             if container then local scanned=0;for _,part in ipairs(container:GetChildren())do token(part);scanned=scanned+1;if scanned>=500 then break end end end
         end
@@ -19252,7 +19266,7 @@ function Walking.new(ctx,fields,travel)
         else h.AutoRotate=true;ctx.combatDetail='Walking · combat tokens'end
         self:dig(model)
         if os.clock()<self.nextMove then return true end
-        self.nextMove=os.clock()+0.35
+        self.nextMove=os.clock()+0.15
         local goal,best,selected
         for part,data in pairs(self.tokens)do
             if not part.Parent or part.Transparency>=0.95 or os.clock()-data.at>25 then self.tokens[part]=nil;self.ignored[part]=nil
@@ -19647,7 +19661,7 @@ local function hunt(claim)
                 nextSample = os.clock() + 0.5
             end
         end
-        ctx:wait(0.2)
+        ctx:wait(0.1)
     end
     endFight()
     if not ctx:alive() then return false end
@@ -19756,7 +19770,7 @@ local function controllerStep()
             else
                 if not result or not result.ok then ctx:setStatus("RECOVERING", "Queue unavailable") end
                 if result and result.ok and solo then solo:step()end
-                ctx:wait(math.clamp(tonumber(ctx.config.pollSeconds) or 1, 0.5, 5) + math.random() * 0.15)
+                ctx:wait(math.clamp(tonumber(ctx.config.pollSeconds) or 0.3, 0.2, 5) + math.random() * 0.05)
             end
         end
 end

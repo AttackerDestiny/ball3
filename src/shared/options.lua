@@ -236,8 +236,8 @@ function Options.new(ctx,hud,nectar,performance,ui)
         end
         local search=tab('search','Search settings','scan-search')
         ctx.config.search=ctx.config.search or {minLevel=1,maxLevel=20,onlyGifted=false,maxInServer=5,hopDelay=4}
-        self.controls.tweenSpeed=touch(search:Slider({Title='Tween speed',Desc='Hive and field travel speed in studs per second.',Step=1,Value={Min=10,Max=40,Default=math.clamp(tonumber(ctx.config.tweenSpeed)or 40,10,40)},Callback=callback(function(value)
-            ctx.config.tweenSpeed=math.clamp(tonumber(value)or 40,10,40)
+        self.controls.tweenSpeed=touch(search:Slider({Title='Tween speed',Desc='Atlas scale: 6 = 60 studs/second; 40 = 400.',Step=1,Value={Min=1,Max=40,Default=math.clamp(tonumber(ctx.config.tweenSpeed)or 6,1,40)},Callback=callback(function(value)
+            ctx.config.tweenSpeed=math.clamp(tonumber(value)or 6,1,40)
             if application and application.runtime then application.runtime.config.tweenSpeed=ctx.config.tweenSpeed end
         end)}))
         self.controls.walkSpeed=touch(search:Slider({Title='WalkSpeed',Desc='Ground movement while farming and collecting tokens.',Step=1,Value={Min=16,Max=90,Default=math.clamp(tonumber(ctx.config.walkSpeed)or 45,16,90)},Callback=callback(function(value)

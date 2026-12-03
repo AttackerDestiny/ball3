@@ -77,7 +77,7 @@ function Walking.new(ctx,fields,travel)
             end
         end
         if os.clock()>=self.nextScan then
-            self.nextScan=os.clock()+1
+            self.nextScan=os.clock()+0.25
             local container=workspace:FindFirstChild('Collectibles')
             if container then local scanned=0;for _,part in ipairs(container:GetChildren())do token(part);scanned=scanned+1;if scanned>=500 then break end end end
         end
@@ -99,7 +99,7 @@ function Walking.new(ctx,fields,travel)
         else h.AutoRotate=true;ctx.combatDetail='Walking · combat tokens'end
         self:dig(model)
         if os.clock()<self.nextMove then return true end
-        self.nextMove=os.clock()+0.35
+        self.nextMove=os.clock()+0.15
         local goal,best,selected
         for part,data in pairs(self.tokens)do
             if not part.Parent or part.Transparency>=0.95 or os.clock()-data.at>25 then self.tokens[part]=nil;self.ignored[part]=nil

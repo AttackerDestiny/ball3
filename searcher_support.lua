@@ -18046,7 +18046,7 @@ function Monsters.new(ctx)
         if self.model and self.model.Parent and self.humanoid and self.humanoid.Parent and self.humanoid.Health > 0 then
             return self.model, self.humanoid, self.level
         end
-        if os.clock() >= self.nextScan then self.nextScan = os.clock() + 1; refresh() end
+        if os.clock() >= self.nextScan then self.nextScan = os.clock() + 0.2; refresh() end
         return self.model, self.humanoid, self.level
     end
     function watcher:onChanged(callback) table.insert(self.listeners, callback) end
@@ -18302,8 +18302,8 @@ function Options.new(ctx,hud,nectar,performance,ui)
         end
         local search=tab('search','Search settings','scan-search')
         ctx.config.search=ctx.config.search or {minLevel=1,maxLevel=20,onlyGifted=false,maxInServer=5,hopDelay=4}
-        self.controls.tweenSpeed=touch(search:Slider({Title='Tween speed',Desc='Hive and field travel speed in studs per second.',Step=1,Value={Min=10,Max=40,Default=math.clamp(tonumber(ctx.config.tweenSpeed)or 40,10,40)},Callback=callback(function(value)
-            ctx.config.tweenSpeed=math.clamp(tonumber(value)or 40,10,40)
+        self.controls.tweenSpeed=touch(search:Slider({Title='Tween speed',Desc='Atlas scale: 6 = 60 studs/second; 40 = 400.',Step=1,Value={Min=1,Max=40,Default=math.clamp(tonumber(ctx.config.tweenSpeed)or 6,1,40)},Callback=callback(function(value)
+            ctx.config.tweenSpeed=math.clamp(tonumber(value)or 6,1,40)
             if application and application.runtime then application.runtime.config.tweenSpeed=ctx.config.tweenSpeed end
         end)}))
         self.controls.walkSpeed=touch(search:Slider({Title='WalkSpeed',Desc='Ground movement while farming and collecting tokens.',Step=1,Value={Min=16,Max=90,Default=math.clamp(tonumber(ctx.config.walkSpeed)or 45,16,90)},Callback=callback(function(value)
@@ -18574,7 +18574,7 @@ local state = {
     skipCurrent = type(resume.expectedJobId) == "string" and resume.expectedJobId ~= game.JobId,
 }
 ctx.searcher = state
-local scanSeconds = math.clamp(tonumber(ctx.config.scanSeconds) or 1, 0.5, 10)
+local scanSeconds = math.clamp(tonumber(ctx.config.scanSeconds) or 0.25, 0.1, 10)
 local replicationTimeout = math.clamp(tonumber(ctx.config.replicationTimeoutSeconds) or 10, 3, 30)
 local serverList = "https://games.roblox.com/v1/games/1537690962/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=100"
 
@@ -18656,7 +18656,7 @@ local function prepare()
                 state.nextHop = {jobId = result.jobId, token = result.token, expiresAt = result.expiresAt}
                 state.teleportAttempts = 0
             end
-            state.allocationAt = os.clock() + 1 + math.random() * 0.5
+            state.allocationAt = os.clock() + 0.25 + math.random() * 0.1
             refill(result.refill)
         else
             state.allocationFailures = state.allocationFailures + 1
@@ -18741,7 +18741,7 @@ local function hop()
     if not ctx:alive() then return end
     if success then
         ctx:setStatus("TELEPORTING", "Loading next server")
-        while ctx:alive() and ctx.teleporting do ctx:wait(0.1) end
+        while ctx:alive() and ctx.teleporting do ctx:wait(0.05) end
         if not ctx:alive() then return end
         failure = ctx.teleportFailure
     end
@@ -18819,7 +18819,7 @@ ctx:watchDisconnect(function(token)
         local leaseToken = destination and destination.token or state.currentToken
         local success, failure = ctx:teleport(jobId, {reservationToken = leaseToken, rejoin = true})
         if success then
-            while token.alive() and ctx.teleporting do ctx:wait(0.1) end
+            while token.alive() and ctx.teleporting do ctx:wait(0.05) end
             if not token.alive() then return end
             failure = ctx.teleportFailure
         end
@@ -18834,6 +18834,6 @@ ctx:spawn("controller", function(token)
             ctx:reportError("controller", err)
             ctx:wait(1)
         end
-        ctx:wait(0.1)
+        ctx:wait(0.05)
     end
 end)
