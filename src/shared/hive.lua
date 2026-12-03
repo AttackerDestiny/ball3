@@ -144,7 +144,7 @@ function Hive.claim(ctx)
             humanoid.AutoRotate = false
             for _, item in ipairs(partsOf(model)) do noclip(item) end
             local destination = part.CFrame * CFrame.new(0, 3.25, 0)
-            local speed = math.clamp(tonumber(ctx.config.tweenSpeed) or tonumber(ctx.config.hiveTweenSpeed) or 90, 10, 120)
+            local speed = math.clamp(tonumber(ctx.config.tweenSpeed) or tonumber(ctx.config.hiveTweenSpeed) or 40, 10, 40)
             local duration = math.max(0.1, (root.Position - destination.Position).Magnitude / speed)
             local untilClock = math.min(deadline, os.clock() + duration + 2)
             record.tween = game:GetService("TweenService"):Create(root,

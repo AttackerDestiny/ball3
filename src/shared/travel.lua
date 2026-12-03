@@ -27,7 +27,7 @@ function Travel.to(ctx, destination, timeout)
         record={root=root,humanoid=h,anchored=root.Anchored,rotate=h.AutoRotate,collisions={}}
         for _,part in ipairs(model:QueryDescendants("BasePart"))do record.collisions[part]=part.CanCollide;part.CanCollide=false end
         h.AutoRotate=false
-        local speed=math.clamp(tonumber(ctx.config.tweenSpeed)or 90,10,120)
+        local speed=math.clamp(tonumber(ctx.config.tweenSpeed)or 40,10,40)
         local duration=(root.Position-destination).Magnitude/speed
         record.attachment=Instance.new("Attachment")
         record.attachment.Parent=root

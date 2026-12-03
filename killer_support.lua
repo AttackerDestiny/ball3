@@ -18070,7 +18070,7 @@ function Hive.claim(ctx)
             humanoid.AutoRotate = false
             for _, item in ipairs(partsOf(model)) do noclip(item) end
             local destination = part.CFrame * CFrame.new(0, 3.25, 0)
-            local speed = math.clamp(tonumber(ctx.config.tweenSpeed) or tonumber(ctx.config.hiveTweenSpeed) or 90, 10, 120)
+            local speed = math.clamp(tonumber(ctx.config.tweenSpeed) or tonumber(ctx.config.hiveTweenSpeed) or 40, 10, 40)
             local duration = math.max(0.1, (root.Position - destination.Position).Magnitude / speed)
             local untilClock = math.min(deadline, os.clock() + duration + 2)
             record.tween = game:GetService("TweenService"):Create(root,
@@ -18702,12 +18702,12 @@ function Options.new(ctx,hud,nectar,performance,ui)
         end
         local search=tab('search','Search settings','scan-search')
         ctx.config.search=ctx.config.search or {minLevel=1,maxLevel=20,onlyGifted=false,maxInServer=5,hopDelay=4}
-        self.controls.tweenSpeed=touch(search:Slider({Title='Tween speed',Desc='Hive and field travel speed in studs per second.',Step=1,Value={Min=10,Max=120,Default=tonumber(ctx.config.tweenSpeed)or 90},Callback=callback(function(value)
-            ctx.config.tweenSpeed=math.clamp(tonumber(value)or 90,10,120)
+        self.controls.tweenSpeed=touch(search:Slider({Title='Tween speed',Desc='Hive and field travel speed in studs per second.',Step=1,Value={Min=10,Max=40,Default=math.clamp(tonumber(ctx.config.tweenSpeed)or 40,10,40)},Callback=callback(function(value)
+            ctx.config.tweenSpeed=math.clamp(tonumber(value)or 40,10,40)
             if application and application.runtime then application.runtime.config.tweenSpeed=ctx.config.tweenSpeed end
         end)}))
-        self.controls.walkSpeed=touch(search:Slider({Title='WalkSpeed',Desc='Ground movement while farming and collecting tokens.',Step=1,Value={Min=16,Max=120,Default=tonumber(ctx.config.walkSpeed)or 45},Callback=callback(function(value)
-            ctx.config.walkSpeed=math.clamp(tonumber(value)or 45,16,120)
+        self.controls.walkSpeed=touch(search:Slider({Title='WalkSpeed',Desc='Ground movement while farming and collecting tokens.',Step=1,Value={Min=16,Max=90,Default=math.clamp(tonumber(ctx.config.walkSpeed)or 45,16,90)},Callback=callback(function(value)
+            ctx.config.walkSpeed=math.clamp(tonumber(value)or 45,16,90)
             if application and application.runtime then application.runtime.config.walkSpeed=ctx.config.walkSpeed end
         end)}))
         toggle(search,'saveFinds','Save finds and keep hopping','Off keeps the Searcher in the target server until Main arrives, for up to 60 seconds.',ctx.config.saveFinds~=false,function(value)ctx.config.saveFinds=value end)
@@ -19122,7 +19122,7 @@ function Travel.to(ctx, destination, timeout)
         record={root=root,humanoid=h,anchored=root.Anchored,rotate=h.AutoRotate,collisions={}}
         for _,part in ipairs(model:QueryDescendants("BasePart"))do record.collisions[part]=part.CanCollide;part.CanCollide=false end
         h.AutoRotate=false
-        local speed=math.clamp(tonumber(ctx.config.tweenSpeed)or 90,10,120)
+        local speed=math.clamp(tonumber(ctx.config.tweenSpeed)or 40,10,40)
         local duration=(root.Position-destination).Magnitude/speed
         record.attachment=Instance.new("Attachment")
         record.attachment.Parent=root
@@ -19221,7 +19221,7 @@ function Walking.new(ctx,fields,travel)
         local zone=fields.at(target)
         if not zone then ctx.combatDetail='Waiting for target field';return false end
         if self.character~=model then self:stop();self.character=model;self.rotate=h.AutoRotate;self.walkSpeed=h.WalkSpeed end
-        h.WalkSpeed=math.clamp(tonumber(ctx.config.walkSpeed)or 45,16,120)
+        h.WalkSpeed=math.clamp(tonumber(ctx.config.walkSpeed)or 45,16,90)
         if self.zone~=zone or not fields.contains(zone,root.Position) then
             self.zone=zone;self.waypoints=nil
             if not fields.contains(zone,root.Position) then

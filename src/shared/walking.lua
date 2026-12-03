@@ -68,7 +68,7 @@ function Walking.new(ctx,fields,travel)
         local zone=fields.at(target)
         if not zone then ctx.combatDetail='Waiting for target field';return false end
         if self.character~=model then self:stop();self.character=model;self.rotate=h.AutoRotate;self.walkSpeed=h.WalkSpeed end
-        h.WalkSpeed=math.clamp(tonumber(ctx.config.walkSpeed)or 45,16,120)
+        h.WalkSpeed=math.clamp(tonumber(ctx.config.walkSpeed)or 45,16,90)
         if self.zone~=zone or not fields.contains(zone,root.Position) then
             self.zone=zone;self.waypoints=nil
             if not fields.contains(zone,root.Position) then
