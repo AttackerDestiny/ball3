@@ -311,7 +311,7 @@ function Core.new(role)
         end
         local playerGui = player:FindFirstChildOfClass("PlayerGui")
         if not playerGui or not playerGui:FindFirstChild("ScreenGui") then return false, "interface_loading" end
-        local minimum=math.clamp(tonumber(config.minimumHopSeconds)or 8,8,30)
+        local minimum=math.clamp(tonumber(config.minimumHopSeconds)or 4,4,30)
         if os.clock()-self.startedAt<minimum then return false,"arrival_settling"end
         return true
     end

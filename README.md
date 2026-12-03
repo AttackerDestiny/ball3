@@ -1,3 +1,13 @@
+# ball3
+
+Modified Vichop with tween hive approach at 90 studs per second and a four-second minimum Main arrival delay.
+
+Run loaders/ball3.lua through its raw GitHub URL. It retrieves deployment settings from the original hosted Vichop installer and the modified bundle from this repository. The original enrollment service remains a dependency.
+
+MCP verified the patched build started. Hive claiming and continuation require live verification after the client disconnected.
+
+## Upstream documentation
+
 # Vichop
 
 Vichop runs a Bee Swarm Simulator searcher and killer from two automatic Lua loaders. Each loader enrolls that account, saves its configuration and role script, starts the role, and sets up continuation after teleports.
