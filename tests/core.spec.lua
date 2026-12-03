@@ -508,4 +508,17 @@ test("killer cannot hop again during early arrival even with replicated characte
     end)
 end)
 
+test("failed resume persistence prevents an unrecoverable server hop", function()
+    local f=fixture(function()error("no HTTP expected")end)
+    f.services.TeleportService.TeleportToPlaceInstance=function()error("must not teleport")end
+    f.run(function()
+        local ctx=assert(f.core.new("searcher"))
+        ctx:wait(4.05)
+        ctx.saveResume=function()return false end
+        local accepted,failure=ctx:teleport("server-b",{})
+        assert(not accepted and failure.reason=="resume_write_failed")
+        assert(not ctx.teleporting)
+    end)
+end)
+
 print("Passed " .. count .. " core behavior tests")

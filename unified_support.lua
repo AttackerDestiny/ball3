@@ -17804,85 +17804,94 @@ function Core.new(role)
         return true
     end
     function ctx:teleport(destination, data)
-        if not self:alive() or self.teleporting or self.teleportPreparing then return false, "teleport_busy" end
-        if type(destination) ~= "string" or destination == "" then return false, "invalid_destination" end
-        if self.teleportRetryAt and os.clock() < self.teleportRetryAt then
-            return false, {reason = "retry_backoff", result = self.teleportFailure and self.teleportFailure.result,
-                retryDelay = self.teleportRetryAt - os.clock()}
+        if not self:alive() or self.teleporting or self.teleportPreparing then
+            return false, {reason="teleport_busy",retryDelay=0.25}
         end
-        local ready, notReadyReason = self:readyForTeleport()
-        if not ready then return false, {reason = "not_ready", detail = notReadyReason, retryDelay = 0.25} end
-        -- Native executor HTTP callbacks can still be pending after our logical
-        -- timeout. Do not destroy their Lua state mid-request during teleport.
-        self.teleportPreparing = true
-        local drainUntil = os.clock() + 12
-        while self.inflight > 0 and self:alive() and os.clock() < drainUntil do self:wait(0.05) end
-        self.teleportPreparing = false
-        if not self:alive() then return false, {reason = "cancelled", retryDelay = 0} end
-        if self.inflight > 0 then
-            return false, {reason = "transport_draining", retryDelay = 1}
+        if type(destination)~="string" or destination=="" then
+            return false, {reason="invalid_destination",retryDelay=1}
         end
-        self.teleporting = true
+        if self.teleportRetryAt and os.clock()<self.teleportRetryAt then
+            return false, {reason="retry_backoff",retryDelay=self.teleportRetryAt-os.clock()}
+        end
+        local ready,reason=self:readyForTeleport()
+        if not ready then return false,{reason="not_ready",detail=reason,retryDelay=0.25}end
+        self.teleportPreparing=true
+        local drainUntil=os.clock()+12
+        while self:alive() and self.inflight>0 and os.clock()<drainUntil do self:wait(0.05)end
+        self.teleportPreparing=false
+        if not self:alive()then return false,{reason="cancelled",retryDelay=0}end
+        if self.inflight>0 then return false,{reason="transport_draining",retryDelay=1}end
+
         self:cancel("teleport:watchdog")
-        self.teleportFailure = nil
-        local context = copy(data)
-        context.role, context.previousJobId, context.expectedJobId = role, game.JobId, destination
-        context.savedAt = os.time()
-        self:saveResume(context)
-        local progressing, failure = false, nil
-        local function fail(reason, result)
-            local enumName = result and (result.Name or tostring(result)) or nil
-            failure = {reason = reason, result = enumName, retryDelay = enumName == "Flooded" and 15 or 1}
-            self.teleportFailure, self.teleporting = failure, false
-            self.teleportRetryAt = math.max(self.teleportRetryAt or 0, os.clock() + failure.retryDelay)
-            -- Failed may arrive before InitFailed supplies the useful enum.
-            if result then self:disconnect("teleport:error") end
+        self:disconnect("teleport:error")
+        self:disconnect("teleport:state")
+        local attempt={}
+        self.teleportAttempt=attempt
+        self.teleporting=true
+        self.teleportFailure=nil
+        self.hop={destination=destination,phase="saving",startedAt=os.clock()}
+        local progressing,failure=false,nil
+        local function current()
+            return self:alive() and self.teleportAttempt==attempt
+        end
+        local function fail(code,result)
+            if not current()then return end
+            local name=result and (result.Name or tostring(result))
+            local delay=name=="Flooded" and 15 or 1
+            failure={reason=code,result=name,retryDelay=delay}
+            self.teleportFailure=failure
+            self.teleporting=false
+            self.teleportRetryAt=math.max(self.teleportRetryAt or 0,os.clock()+delay)
+            self.hop.phase,self.hop.reason="failed",code
+            if result then self:disconnect("teleport:error")end
             self:disconnect("teleport:state")
         end
-        self:connect("teleport:error", services.TeleportService.TeleportInitFailed, function(who, result, _, _, options)
-            if who == player then
-                local target = options and options.ServerInstanceId
-                if not target or target == "" or target == destination then fail("teleport_rejected", result) end
+        local context=copy(data)
+        context.role,context.previousJobId,context.expectedJobId=role,game.JobId,destination
+        context.savedAt=os.time()
+        if self:saveResume(context)==false then
+            fail("resume_write_failed")
+            return false,failure
+        end
+        local queue=queue_on_teleport or queueonteleport or(syn and syn.queue_on_teleport)
+            or(fluxus and fluxus.queue_on_teleport)
+        if config.queueOnTeleport==true and not self.queueInstalled then
+            if type(queue)~="function" then fail("continuation_unavailable");return false,failure end
+            local file=config.entryFile or("vichop_"..role.."_v2.lua")
+            self.queueInstalled=pcall(queue,"local p="..string.format("%q",file)
+                ..";local ok,s=pcall(readfile,p);if not ok or type(s)~='string' or s=='' then ok,s=pcall(readfile,p..'.tmp')end;"
+                .."assert(ok and type(s)=='string' and s~='','Cached role unavailable');assert(loadstring(s))()")
+            if not self.queueInstalled then fail("continuation_unavailable");return false,failure end
+        end
+        self:connect("teleport:error",services.TeleportService.TeleportInitFailed,function(who,result,_,_,options)
+            if not current() or who~=player then return end
+            local target=options and options.ServerInstanceId
+            if not target or target=="" or target==destination then fail("teleport_rejected",result)end
+        end)
+        self:connect("teleport:state",player.OnTeleport,function(state)
+            if not current()then return end
+            if state==Enum.TeleportState.InProgress then
+                progressing=true
+                self.hop.phase="in_progress"
+            elseif state==Enum.TeleportState.Failed then fail("teleport_failed")end
+        end)
+        self.hop.phase="requested"
+        self:checkpoint("teleport_call")
+        local called=pcall(services.TeleportService.TeleportToPlaceInstance,services.TeleportService,
+            game.PlaceId,destination,player,nil,context)
+        if not called then fail("teleport_call_failed")end
+        local deadline=os.clock()+math.clamp(tonumber(config.teleportTimeoutSeconds)or 9,4,15)
+        while current() and not failure and not progressing and os.clock()<deadline do task.wait(0.05)end
+        if not current()then return false,{reason="cancelled",retryDelay=0}end
+        if failure then return false,failure end
+        if not progressing then fail("teleport_timeout");return false,failure end
+        self:spawn("teleport:watchdog",function(token)
+            local timeout=math.clamp(tonumber(config.teleportProgressTimeoutSeconds)or 30,20,120)
+            if self:wait(timeout) and token.alive() and current() and self.teleporting then
+                fail("teleport_stalled")
             end
         end)
-        self:connect("teleport:state", player.OnTeleport, function(state)
-            if state == Enum.TeleportState.InProgress then progressing = true end
-            if state == Enum.TeleportState.Failed then fail("teleport_failed") end
-        end)
-        local queue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
-            or (fluxus and fluxus.queue_on_teleport)
-        if config.queueOnTeleport == true and type(queue) == "function" and not self.queueInstalled then
-            -- Opt in only when autoexecute does not already load the role.
-            local sourceFile = config.entryFile or ("vichop_" .. role .. "_v2.lua")
-            self.queueInstalled = pcall(queue, "local p=" .. string.format("%q", sourceFile)
-                .. "; local ok,s=pcall(readfile,p); if not ok then ok,s=pcall(readfile,p..'.tmp') end;"
-                .. " assert(ok and type(s)=='string','[Vichop] Saved role source unavailable');"
-                .. " local f,e=loadstring(s); assert(f,e); f()")
-        end
-        if config.queueOnTeleport == true and not self.queueInstalled then
-            fail("continuation_unavailable")
-            return false, failure
-        end
-        self:checkpoint("teleport_call")
-        local ok = pcall(services.TeleportService.TeleportToPlaceInstance, services.TeleportService,
-            game.PlaceId, destination, player, nil, context)
-        if not ok then fail("teleport_call_failed") end
-        local untilClock = os.clock() + math.clamp(tonumber(config.teleportTimeoutSeconds) or 9, 4, 15)
-        while self:alive() and not failure and not progressing and os.clock() < untilClock do task.wait(0.05) end
-        if not self:alive() then return false, {reason = "cancelled", retryDelay = 0} end
-        if progressing and not failure then
-            -- InProgress sometimes arrives without a final failure event. Let
-            -- the controller recover rather than waiting forever in this server.
-            self:spawn("teleport:watchdog", function(token)
-                local timeout = math.clamp(tonumber(config.teleportProgressTimeoutSeconds) or 45, 20, 120)
-                if self:wait(timeout) and token.alive() and self.teleporting then
-                    fail("teleport_stalled")
-                end
-            end)
-            return true
-        end
-        if not failure then fail("teleport_timeout") end
-        return false, failure
+        return true
     end
     -- Persist device settings only in this account's executor filesystem.
     ctx:writeJson(configPath, config)
@@ -18153,7 +18162,7 @@ end)()
 modules["shared/hud"] = (function()
 -- Compact AFK dock. The complete control surface is supplied by WindUI on demand.
 local Hud={}
-Hud.version='2.1.2'
+Hud.version='2.2.0'
 local C={base=Color3.fromRGB(12,20,26),edge=Color3.fromRGB(45,71,77),text=Color3.fromRGB(235,245,244),muted=Color3.fromRGB(138,161,165),mint=Color3.fromRGB(102,232,194)}
 local function make(class,props,parent)
     local object=Instance.new(class);for k,v in pairs(props)do object[k]=v end;object.Parent=parent;return object
@@ -18611,7 +18620,7 @@ function Options.new(ctx,hud,nectar,performance,ui)
         local viewport=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(800,600)
         local layout=ui.layout(viewport.X,viewport.Y)
         local window=library:CreateWindow({
-            Title='VICHOP v2.1.2',Author=ctx.role~='searcher'and 'Hunt. Maintain. Repeat.'or 'Find the next opportunity.',
+            Title='VICHOP v2.2.0',Author=ctx.role~='searcher'and 'Hunt. Maintain. Repeat.'or 'Find the next opportunity.',
             Icon='hexagon',Folder='VichopUI',Theme=theme.Name,
             Size=UDim2.fromOffset(layout.width,layout.height),
             MinSize=Vector2.new(math.min(280,layout.width),math.min(220,layout.height)),
