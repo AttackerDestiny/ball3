@@ -2,7 +2,7 @@
 
 Modified Vichop with tween hive approach at 90 studs per second and a four-second minimum Main arrival delay.
 
-Run loaders/ball3.lua through its raw GitHub URL. It retrieves deployment settings from the original hosted Vichop installer and the modified bundle from this repository. The original enrollment service remains a dependency.
+Run loaders/ball3.lua through its raw GitHub URL. It connects to the independent ball3 Supabase project in Singapore and fetches the current bundle from this repository. Run the loader on Main and every Searcher, using the same room key. The loader contains role enrollment keys intended for client enrollment; administrator keys are excluded.
 
 MCP verified the patched build started. Hive claiming and continuation require live verification after the client disconnected.
 
