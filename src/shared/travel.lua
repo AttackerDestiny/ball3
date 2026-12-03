@@ -7,7 +7,9 @@ function Travel.to(ctx, destination, timeout)
     local function restore()
         if not record or record.restored then return end
         record.restored = true
-        if record.tween then pcall(record.tween.Cancel,record.tween);pcall(record.tween.Destroy,record.tween) end
+        if record.connection then record.connection:Disconnect() end
+        if record.align then record.align:Destroy() end
+        if record.attachment then record.attachment:Destroy() end
         for part,value in pairs(record.collisions)do if part.Parent then part.CanCollide=value end end
         if record.root.Parent then record.root.Anchored=record.anchored end
         if record.humanoid.Parent then record.humanoid.AutoRotate=record.rotate end
@@ -24,11 +26,23 @@ function Travel.to(ctx, destination, timeout)
         if (root.Position-destination).Magnitude<6 then return true end
         record={root=root,humanoid=h,anchored=root.Anchored,rotate=h.AutoRotate,collisions={}}
         for _,part in ipairs(model:QueryDescendants("BasePart"))do record.collisions[part]=part.CanCollide;part.CanCollide=false end
-        h.AutoRotate=false;root.Anchored=true
-        local duration=math.clamp((root.Position-destination).Magnitude/85,0.1,timeout or 12)
-        record.tween=ctx.services.TweenService:Create(root,TweenInfo.new(duration,Enum.EasingStyle.Linear),{CFrame=CFrame.new(destination)})
-        record.tween:Play()
-        local deadline=os.clock()+duration+0.5
+        h.AutoRotate=false
+        local speed=math.clamp(tonumber(ctx.config.tweenSpeed)or 90,10,120)
+        local duration=(root.Position-destination).Magnitude/speed
+        record.attachment=Instance.new("Attachment")
+        record.attachment.Parent=root
+        record.align=Instance.new("AlignPosition")
+        record.align.Mode=Enum.PositionAlignmentMode.OneAttachment
+        record.align.Attachment0=record.attachment
+        record.align.Responsiveness=20
+        record.align.MaxForce=math.huge
+        record.align.MaxVelocity=speed
+        record.align.Position=destination
+        record.align.Parent=root
+        record.connection=game:GetService("RunService").PreSimulation:Connect(function()
+            for part in pairs(record.collisions)do if part.Parent then part.CanCollide=false end end
+        end)
+        local deadline=os.clock()+math.min(duration+2,timeout or 12)
         while ctx:alive() and ctx.player.Character==model and h.Health>0 and os.clock()<deadline do
             if (root.Position-destination).Magnitude<4 then return true end
             ctx:wait(0.05)

@@ -18070,7 +18070,7 @@ function Hive.claim(ctx)
             humanoid.AutoRotate = false
             for _, item in ipairs(partsOf(model)) do noclip(item) end
             local destination = part.CFrame * CFrame.new(0, 3.25, 0)
-            local speed = math.clamp(tonumber(ctx.config.hiveTweenSpeed) or 90, 20, 150)
+            local speed = math.clamp(tonumber(ctx.config.tweenSpeed) or tonumber(ctx.config.hiveTweenSpeed) or 90, 10, 120)
             local duration = math.max(0.1, (root.Position - destination.Position).Magnitude / speed)
             local untilClock = math.min(deadline, os.clock() + duration + 2)
             record.tween = game:GetService("TweenService"):Create(root,
@@ -18702,6 +18702,14 @@ function Options.new(ctx,hud,nectar,performance,ui)
         end
         local search=tab('search','Search settings','scan-search')
         ctx.config.search=ctx.config.search or {minLevel=1,maxLevel=20,onlyGifted=false,maxInServer=5,hopDelay=4}
+        self.controls.tweenSpeed=touch(search:Slider({Title='Tween speed',Desc='Hive and field travel speed in studs per second.',Step=1,Value={Min=10,Max=120,Default=tonumber(ctx.config.tweenSpeed)or 90},Callback=callback(function(value)
+            ctx.config.tweenSpeed=math.clamp(tonumber(value)or 90,10,120)
+            if application and application.runtime then application.runtime.config.tweenSpeed=ctx.config.tweenSpeed end
+        end)}))
+        self.controls.walkSpeed=touch(search:Slider({Title='WalkSpeed',Desc='Ground movement while farming and collecting tokens.',Step=1,Value={Min=16,Max=120,Default=tonumber(ctx.config.walkSpeed)or 45},Callback=callback(function(value)
+            ctx.config.walkSpeed=math.clamp(tonumber(value)or 45,16,120)
+            if application and application.runtime then application.runtime.config.walkSpeed=ctx.config.walkSpeed end
+        end)}))
         toggle(search,'saveFinds','Save finds and keep hopping','Off keeps the Searcher in the target server until Main arrives, for up to 60 seconds.',ctx.config.saveFinds~=false,function(value)ctx.config.saveFinds=value end)
         toggle(search,'sharedSearch',"Use Main's search settings",'Searchers follow the room settings published by Main. Turn off for local filters.',ctx.config.useMainSettings~=false,function(value)ctx.config.useMainSettings=value end)
         local function shared(key,value)ctx.config.search[key]=value;ctx.roomSettingsDirty=true end
@@ -19094,7 +19102,9 @@ function Travel.to(ctx, destination, timeout)
     local function restore()
         if not record or record.restored then return end
         record.restored = true
-        if record.tween then pcall(record.tween.Cancel,record.tween);pcall(record.tween.Destroy,record.tween) end
+        if record.connection then record.connection:Disconnect() end
+        if record.align then record.align:Destroy() end
+        if record.attachment then record.attachment:Destroy() end
         for part,value in pairs(record.collisions)do if part.Parent then part.CanCollide=value end end
         if record.root.Parent then record.root.Anchored=record.anchored end
         if record.humanoid.Parent then record.humanoid.AutoRotate=record.rotate end
@@ -19111,11 +19121,23 @@ function Travel.to(ctx, destination, timeout)
         if (root.Position-destination).Magnitude<6 then return true end
         record={root=root,humanoid=h,anchored=root.Anchored,rotate=h.AutoRotate,collisions={}}
         for _,part in ipairs(model:QueryDescendants("BasePart"))do record.collisions[part]=part.CanCollide;part.CanCollide=false end
-        h.AutoRotate=false;root.Anchored=true
-        local duration=math.clamp((root.Position-destination).Magnitude/85,0.1,timeout or 12)
-        record.tween=ctx.services.TweenService:Create(root,TweenInfo.new(duration,Enum.EasingStyle.Linear),{CFrame=CFrame.new(destination)})
-        record.tween:Play()
-        local deadline=os.clock()+duration+0.5
+        h.AutoRotate=false
+        local speed=math.clamp(tonumber(ctx.config.tweenSpeed)or 90,10,120)
+        local duration=(root.Position-destination).Magnitude/speed
+        record.attachment=Instance.new("Attachment")
+        record.attachment.Parent=root
+        record.align=Instance.new("AlignPosition")
+        record.align.Mode=Enum.PositionAlignmentMode.OneAttachment
+        record.align.Attachment0=record.attachment
+        record.align.Responsiveness=20
+        record.align.MaxForce=math.huge
+        record.align.MaxVelocity=speed
+        record.align.Position=destination
+        record.align.Parent=root
+        record.connection=game:GetService("RunService").PreSimulation:Connect(function()
+            for part in pairs(record.collisions)do if part.Parent then part.CanCollide=false end end
+        end)
+        local deadline=os.clock()+math.min(duration+2,timeout or 12)
         while ctx:alive() and ctx.player.Character==model and h.Health>0 and os.clock()<deadline do
             if (root.Position-destination).Magnitude<4 then return true end
             ctx:wait(0.05)
@@ -19143,7 +19165,7 @@ function Walking.new(ctx,fields,travel)
         if not part:IsA('BasePart') then return end
         local decal=part:FindFirstChild('FrontDecal')or part:FindFirstChildWhichIsA('Decal')
         local kind=Walking.kind(decal and decal.Texture)
-        if kind then self.tokens[part]={kind=kind,at=os.clock()} end
+        if decal and part.Transparency<0.95 and not self.tokens[part] then self.tokens[part]={kind=kind or 'ordinary',at=os.clock()} end
     end
     local folder=workspace:FindFirstChild('Collectibles')
     if folder then
@@ -19167,8 +19189,8 @@ function Walking.new(ctx,fields,travel)
     function self:stop()
         self.zone=nil;self.waypoints=nil;self.goal=nil;ctx:cancel('walking:path')
         local m=self.character;local h=m and m:FindFirstChildOfClass('Humanoid');local r=m and m:FindFirstChild('HumanoidRootPart')
-        if h then if self.rotate~=nil then h.AutoRotate=self.rotate end;if r then h:MoveTo(r.Position)end end
-        self.rotate=nil;self.character=nil
+        if h then if self.walkSpeed~=nil then h.WalkSpeed=self.walkSpeed end;if self.rotate~=nil then h.AutoRotate=self.rotate end;if r then h:MoveTo(r.Position)end end
+        self.rotate=nil;self.walkSpeed=nil;self.selected=nil;self.character=nil
     end
     function self:dig(model)
         if os.clock()<self.nextDig then return end
@@ -19198,7 +19220,8 @@ function Walking.new(ctx,fields,travel)
         if not h or h.Health<=0 or not root then self:stop();return false end
         local zone=fields.at(target)
         if not zone then ctx.combatDetail='Waiting for target field';return false end
-        if self.character~=model then self:stop();self.character=model;self.rotate=h.AutoRotate end
+        if self.character~=model then self:stop();self.character=model;self.rotate=h.AutoRotate;self.walkSpeed=h.WalkSpeed end
+        h.WalkSpeed=math.clamp(tonumber(ctx.config.walkSpeed)or 45,16,120)
         if self.zone~=zone or not fields.contains(zone,root.Position) then
             self.zone=zone;self.waypoints=nil
             if not fields.contains(zone,root.Position) then
@@ -19232,14 +19255,16 @@ function Walking.new(ctx,fields,travel)
         self.nextMove=os.clock()+0.35
         local goal,best,selected
         for part,data in pairs(self.tokens)do
-            if not part.Parent or os.clock()-data.at>25 then self.tokens[part]=nil;self.ignored[part]=nil
+            if not part.Parent or part.Transparency>=0.95 or os.clock()-data.at>25 then self.tokens[part]=nil;self.ignored[part]=nil
             elseif fields.contains(zone,part.Position,2)and math.abs(root.Position.Y-part.Position.Y)<10 and not dangerous(part.Position,hazards)
                 and (not self.ignored[part]or self.ignored[part]<os.clock())then
                 local d=(root.Position-part.Position).Magnitude
-                local score=d-(data.kind=='impale'and 55 or data.kind=='rage'and 30 or 15)
+                local score=d-(data.kind=='impale'and 55 or data.kind=='rage'and 30 or data.kind=='flame'and 15 or 0)
+                if part==self.selected then score=score-8 end
                 if not best or score<best then goal,best,selected=part.Position,score,part end
             end
         end
+        self.selected=selected
         if selected and (goal-root.Position).Magnitude<4 then self.ignored[selected]=os.clock()+2;self.collectedAttempts=(self.collectedAttempts or 0)+1 end
         if not goal then
             local angle=os.clock()*0.45

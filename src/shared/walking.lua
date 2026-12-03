@@ -12,7 +12,7 @@ function Walking.new(ctx,fields,travel)
         if not part:IsA('BasePart') then return end
         local decal=part:FindFirstChild('FrontDecal')or part:FindFirstChildWhichIsA('Decal')
         local kind=Walking.kind(decal and decal.Texture)
-        if kind then self.tokens[part]={kind=kind,at=os.clock()} end
+        if decal and part.Transparency<0.95 and not self.tokens[part] then self.tokens[part]={kind=kind or 'ordinary',at=os.clock()} end
     end
     local folder=workspace:FindFirstChild('Collectibles')
     if folder then
@@ -36,8 +36,8 @@ function Walking.new(ctx,fields,travel)
     function self:stop()
         self.zone=nil;self.waypoints=nil;self.goal=nil;ctx:cancel('walking:path')
         local m=self.character;local h=m and m:FindFirstChildOfClass('Humanoid');local r=m and m:FindFirstChild('HumanoidRootPart')
-        if h then if self.rotate~=nil then h.AutoRotate=self.rotate end;if r then h:MoveTo(r.Position)end end
-        self.rotate=nil;self.character=nil
+        if h then if self.walkSpeed~=nil then h.WalkSpeed=self.walkSpeed end;if self.rotate~=nil then h.AutoRotate=self.rotate end;if r then h:MoveTo(r.Position)end end
+        self.rotate=nil;self.walkSpeed=nil;self.selected=nil;self.character=nil
     end
     function self:dig(model)
         if os.clock()<self.nextDig then return end
@@ -67,7 +67,8 @@ function Walking.new(ctx,fields,travel)
         if not h or h.Health<=0 or not root then self:stop();return false end
         local zone=fields.at(target)
         if not zone then ctx.combatDetail='Waiting for target field';return false end
-        if self.character~=model then self:stop();self.character=model;self.rotate=h.AutoRotate end
+        if self.character~=model then self:stop();self.character=model;self.rotate=h.AutoRotate;self.walkSpeed=h.WalkSpeed end
+        h.WalkSpeed=math.clamp(tonumber(ctx.config.walkSpeed)or 45,16,120)
         if self.zone~=zone or not fields.contains(zone,root.Position) then
             self.zone=zone;self.waypoints=nil
             if not fields.contains(zone,root.Position) then
@@ -101,14 +102,16 @@ function Walking.new(ctx,fields,travel)
         self.nextMove=os.clock()+0.35
         local goal,best,selected
         for part,data in pairs(self.tokens)do
-            if not part.Parent or os.clock()-data.at>25 then self.tokens[part]=nil;self.ignored[part]=nil
+            if not part.Parent or part.Transparency>=0.95 or os.clock()-data.at>25 then self.tokens[part]=nil;self.ignored[part]=nil
             elseif fields.contains(zone,part.Position,2)and math.abs(root.Position.Y-part.Position.Y)<10 and not dangerous(part.Position,hazards)
                 and (not self.ignored[part]or self.ignored[part]<os.clock())then
                 local d=(root.Position-part.Position).Magnitude
-                local score=d-(data.kind=='impale'and 55 or data.kind=='rage'and 30 or 15)
+                local score=d-(data.kind=='impale'and 55 or data.kind=='rage'and 30 or data.kind=='flame'and 15 or 0)
+                if part==self.selected then score=score-8 end
                 if not best or score<best then goal,best,selected=part.Position,score,part end
             end
         end
+        self.selected=selected
         if selected and (goal-root.Position).Magnitude<4 then self.ignored[selected]=os.clock()+2;self.collectedAttempts=(self.collectedAttempts or 0)+1 end
         if not goal then
             local angle=os.clock()*0.45

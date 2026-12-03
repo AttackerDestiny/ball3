@@ -18302,6 +18302,14 @@ function Options.new(ctx,hud,nectar,performance,ui)
         end
         local search=tab('search','Search settings','scan-search')
         ctx.config.search=ctx.config.search or {minLevel=1,maxLevel=20,onlyGifted=false,maxInServer=5,hopDelay=4}
+        self.controls.tweenSpeed=touch(search:Slider({Title='Tween speed',Desc='Hive and field travel speed in studs per second.',Step=1,Value={Min=10,Max=120,Default=tonumber(ctx.config.tweenSpeed)or 90},Callback=callback(function(value)
+            ctx.config.tweenSpeed=math.clamp(tonumber(value)or 90,10,120)
+            if application and application.runtime then application.runtime.config.tweenSpeed=ctx.config.tweenSpeed end
+        end)}))
+        self.controls.walkSpeed=touch(search:Slider({Title='WalkSpeed',Desc='Ground movement while farming and collecting tokens.',Step=1,Value={Min=16,Max=120,Default=tonumber(ctx.config.walkSpeed)or 45},Callback=callback(function(value)
+            ctx.config.walkSpeed=math.clamp(tonumber(value)or 45,16,120)
+            if application and application.runtime then application.runtime.config.walkSpeed=ctx.config.walkSpeed end
+        end)}))
         toggle(search,'saveFinds','Save finds and keep hopping','Off keeps the Searcher in the target server until Main arrives, for up to 60 seconds.',ctx.config.saveFinds~=false,function(value)ctx.config.saveFinds=value end)
         toggle(search,'sharedSearch',"Use Main's search settings",'Searchers follow the room settings published by Main. Turn off for local filters.',ctx.config.useMainSettings~=false,function(value)ctx.config.useMainSettings=value end)
         local function shared(key,value)ctx.config.search[key]=value;ctx.roomSettingsDirty=true end
