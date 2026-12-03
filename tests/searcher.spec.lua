@@ -77,7 +77,7 @@ local function test(name, callback) callback(); count = count + 1; print("ok " .
 test("empty-server hop prefetches once and calls teleport without departure RPC", function()
     local calls, hops = scenario()
     assert(#hops == 1 and #calls == 1 and calls[1].operation == "allocate")
-    assert(calls[1].at == 0 and hops[1].at >= 1 and hops[1].at < 1.3)
+    assert(calls[1].at == 0 and hops[1].at >= 0.25 and hops[1].at < 0.4)
     assert(hops[1].calls == 1)
 end)
 
